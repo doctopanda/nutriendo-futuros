@@ -169,6 +169,35 @@ function openGeo(host){
  if(window.L){geoMap=L.map(mapNode,{attributionControl:false}).setView([29.5,-110.5],6);setTimeout(()=>geoMap?.invalidateSize(),100)}else geoStatus.textContent='Biblioteca de mapas no disponible.';
  gEl('small','Casos por AGEB: 1 amarillo · 2–4 ocre · 5–9 naranja · ≥10 rojo. Conteos, no tasas ni niveles de riesgo.',box);
  const importButton=button('Cargar polígonos locales',async()=>{const owner=geoPanel;try{if(!/^[0-9]{4}(-[0-9]{2}(-[0-9]{2})?)?$/.test(per.value.trim()))throw Error('Especifica periodo cartográfico válido');const files=[...geoFiles.files];if(!files.length||files.reduce((n,f)=>n+f.size,0)>80e6)throw Error('Selecciona GeoJSON de hasta 80 MB en total');const all=[];for(const f of files){const j=JSON.parse(await f.text());if(j.type!=='FeatureCollection'||!Array.isArray(j.features)||!j.features.length||!j.features.every(isGeoFeature))throw Error('GeoJSON inválido: se requieren polígonos AGEB de Sonora en WGS84 y CVEGEO completa');all.push(...j.features)}if(owner!==geoPanel||!geoAdmin())return;geoRows=all;geoPeriod=per.value.trim();drawGeo()}catch(e){if(owner===geoPanel&&geoStatus)geoStatus.textContent=e.message}});box.insertBefore(importButton,mapNode);
+ const officialNote=gEl('p','Descarga directa de ambas capas estatales desde INEGI. Confirma el periodo vigente en su catálogo antes de cargar; la plataforma no lo deduce de la fecha de descarga.',box);
+ const officialCheck=gEl('label',null,box);const verifiedPeriod=gEl('input',null,officialCheck);verifiedPeriod.type='checkbox';officialCheck.append(document.createTextNode(' He comprobado el periodo de las capas oficiales indicado arriba.'));
+ per.addEventListener('input',()=>{verifiedPeriod.checked=false});
+ const officialBtn=button('Descargar y cargar AGEB oficiales de Sonora',async()=>{
+  const owner=geoPanel,uid=window.NFS_V1_BRIDGE?.getUser?.()?.id,period=per.value.trim();
+  if(!owner||!uid||!geoAdmin())return;
+  if(!verifiedPeriod.checked||!/^\d{4}(?:-\d{2}(?:-\d{2})?)?$/.test(period)){geoStatus.textContent='Indica y confirma el periodo oficial antes de descargar.';return}
+  officialBtn.disabled=true;importButton.disabled=true;geoStatus.textContent='Descargando geometrías públicas de INEGI…';
+  const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),60000);
+  const stillValid=()=>owner===geoPanel&&geoAdmin()&&window.NFS_V1_BRIDGE?.getUser?.()?.id===uid;
+  try{
+   const all=[];let bytes=0;
+   for(const [type,len] of [['agebu',13],['agebr',9]]){
+    const res=await fetch('https://gaia.inegi.org.mx/wscatgeo/v2/geo/'+type+'/26',{credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal});
+    if(!res.ok)throw Error('INEGI respondió HTTP '+res.status);
+    const declared=Number(res.headers.get('content-length')||0);if(declared+bytes>80e6)throw Error('Las capas superan 80 MB; importa archivos locales optimizados');
+    const raw=await res.text();bytes+=new Blob([raw]).size;if(bytes>80e6)throw Error('Las capas superan 80 MB; importa archivos locales optimizados');
+    if(!stillValid())return;
+    const data=JSON.parse(raw);
+    if(data.type!=='FeatureCollection'||!Array.isArray(data.features)||!data.features.length||!data.features.every(f=>isGeoFeature(f)&&geoKey(f).length===len))throw Error('La respuesta oficial no coincide con el formato AGEB esperado. Verifica el GeoJSON antes de usarlo.');
+    all.push(...data.features);
+   }
+   if(!stillValid())return;
+   if(per.value.trim()!==period||!verifiedPeriod.checked)throw Error('El periodo cambió durante la descarga; vuelve a confirmarlo.');
+   geoRows=all;geoPeriod=period;drawGeo();if(!geoData)geoStatus.textContent=all.length+' polígonos cargados; actualiza indicadores.';
+  }catch(e){if(stillValid())geoStatus.textContent='No se pudieron cargar las capas oficiales: '+(e.name==='AbortError'?'tiempo de espera agotado':e.message)+'. Usa los enlaces de descarga e importa los archivos localmente.'}
+  finally{clearTimeout(timeout);if(stillValid()){officialBtn.disabled=false;importButton.disabled=false}}
+ });
+ box.append(officialBtn);
  loadGeo();
 }
 function initGeo(){const panel=document.querySelector('.nfs-map-panel');if(!panel)return;const b=button('Panorama territorial · AGEB',()=>openGeo(panel));panel.insertBefore(b,panel.querySelector('.nfs-map-frame'));window.addEventListener('nf:logout',gClean);const view=$('viewerSection');if(view)new MutationObserver(()=>{if(view.hidden)gClean()}).observe(view,{attributes:true,attributeFilter:['hidden']})}
