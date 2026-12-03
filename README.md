@@ -1,4 +1,4 @@
-# 🌱 Nutriendo Futuros Saludables · Mapa Sonora v9
+# 🌱 Nutriendo Futuros · Mapa Sonora v9
 
 Este **repositorio público** alberga el mapa territorial, catálogos no nominales y desde el 3 de noviembre de 2026 la **interfaz institucional v5.5** (HTML/JS). La publicación del código de cliente **NO publica ni contiene** bases de pacientes, historiales, contraseñas ni referencias nominales: esos registros permanecen en Supabase con control de acceso de servidor. El código del navegador, incluido el valor público `sb_publishable_…`, es accesible para cualquiera; la seguridad debe descansar en Auth, permisos SQL y RPCs, nunca en ocultar el HTML.
 
@@ -80,3 +80,9 @@ El cambio técnico **no reemplaza** autorización institucional, protección de 
 - La capa se borra al cerrar sesión. Marcadores solo para unidades institucionales con coordenadas verificadas; los folios restantes se listan sin ubicación puntual.
 - El módulo `/calidad/` conserva auditoría y corrección, pero su mapa redundante se ocultó.
 - Pendiente validación E2E con los roles, y vincular CLUES públicas a un catálogo georreferenciado verificado; sin esto puede haber cero marcadores aun existiendo folios.
+
+## SWARM · 3 de diciembre de 2026
+- Buscador local de folios en la capa privada; máximo de 200 por consulta indicado expresamente, no equivale al padrón completo.
+- Las respuestas de auditoría y corrección se invalidan al cerrar sesión o abandonar el visor; el modal se limpia sin conservar campos.
+- Panorama territorial: descarga directa de capas públicas INEGI urbana/rural de Sonora (periodo confirmado por operador, validación GeoJSON y alternativa de importación local). No se envían coordenadas ni folios de pacientes.
+- Pruebas de sintaxis JS realizadas; descarga real no comprobada por bloqueo de DNS del entorno. Pruebas autenticadas y despliegue de Pages pendientes de verificación.
