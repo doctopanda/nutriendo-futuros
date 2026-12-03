@@ -75,9 +75,9 @@ async function openNominal(folio){
   const label2=document.createElement('label');label2.textContent='Periodo de cartografía (AAAA o AAAA-MM)';const period=document.createElement('input');period.maxLength=10;period.value=d.ageb_periodo||'';label2.append(period);
   const label3=document.createElement('label'),check=document.createElement('input');check.type='checkbox';label3.append(check,document.createTextNode(' Confirmo que revisé el domicilio en la cartografía oficial y corresponde a esta AGEB.'));
   const result=document.createElement('p');result.setAttribute('role','status');
-  const save=button('Registrar AGEB',async()=>{if(!valid())return;save.disabled=true;try{const q=await rpc('nf_asignar_ageb_residencial',{p_folio:folio,p_cvegeo:key.value,p_periodo:period.value,p_confirmacion:check.checked});if(!valid())return;ap.textContent=q.ageb+' · '+q.periodo+' · revisión manual declarada';result.textContent='Asignación registrada y auditada.';check.checked=false;if(geoPanel)loadGeo()}catch(e){if(valid())result.textContent=e.message}finally{if(valid())save.disabled=false}});
+  const save=button('Registrar AGEB',async()=>{if(!valid())return;save.disabled=true;try{const q=await rpc('nf_asignar_ageb_residencial',{p_folio:folio,p_cvegeo:key.value,p_periodo:period.value,p_confirmacion:check.checked});if(!valid())return;ap.textContent=q.ageb+' · '+q.periodo+' · revisión manual declarada';result.textContent='Asignación registrada y auditada.';check.checked=false;if(geoPanel)loadGeo();if(residential&&resValid(residential))resLoadRows(residential)}catch(e){if(valid())result.textContent=e.message}finally{if(valid())save.disabled=false}});
   if(!d.direccion?.trim()||!d.municipio?.trim()||!d.localidad?.trim()){save.disabled=true;result.textContent='Completa domicilio, municipio y localidad antes de identificar la AGEB.'}
-  localAgebWidget(form,key,period,check,valid);form.append(label1,label2,label3,save,result);nominalPanel.append(form);syncNominalVisibility();
+  localAgebWidget(form,key,period,check,valid,d);form.append(label1,label2,label3,save,result);nominalPanel.append(form);syncNominalVisibility();
  }catch(e){if(valid())nominalPanel.textContent='No fue posible consultar el expediente nominal.'}
 }
 function wireFolioClicks(){
@@ -122,11 +122,20 @@ function renderGeo(){
 function pointRing(x,y,ring){let inside=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const [a,b]=ring[j],[c,d]=ring[i];const dx=c-a,dy=d-b,cross=(x-a)*dy-(y-b)*dx;if(Math.abs(cross)<1e-10&&x>=Math.min(a,c)-1e-10&&x<=Math.max(a,c)+1e-10&&y>=Math.min(b,d)-1e-10&&y<=Math.max(b,d)+1e-10)return -1;if((b>y)!==(d>y)&&x<(c-a)*(y-b)/(d-b)+a)inside=!inside}return inside?1:0}
 function pointFeature(x,y,f){const ps=f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates;let found=false;for(const p of ps){const shell=pointRing(x,y,p[0]);if(shell===-1)return -1;if(!shell)continue;let hole=false;for(const r of p.slice(1)){const h=pointRing(x,y,r);if(h===-1)return -1;if(h)hole=true}if(!hole)found=true}return found?1:0}
 function locateAgeb(x,y){const by=new Map();let boundary=false;for(const f of geoRows){const r=pointFeature(x,y,f);if(r===-1)boundary=true;if(r===1)by.set(geoKey(f),true)}const matches=[...by.keys()];const urb=matches.filter(k=>k.length===13),rur=matches.filter(k=>k.length===9);if(boundary||urb.length>1||(!urb.length&&rur.length>1))throw Error('Punto limítrofe o coincidencia ambigua; requiere revisión cartográfica manual.');if(urb.length===1)return urb[0];if(rur.length===1){if(!geoRows.some(f=>geoKey(f).length===13))throw Error('Carga también la capa urbana antes de sugerir una AGEB rural.');return rur[0]}throw Error('Sin coincidencia en las capas importadas. Comprueba cobertura y coordenadas.')}
-function localAgebWidget(host,key,period,confirm,valid){
+function localAgebWidget(host,key,period,confirm,valid,patient){
  const details=document.createElement('details');const summary=document.createElement('summary');summary.textContent='Identificar AGEB a partir de coordenadas verificadas (opcional)';details.append(summary);
  const note=document.createElement('p');note.textContent='Primero importa las capas oficiales en Panorama territorial. Introduce coordenadas verificadas del domicilio. Se procesan localmente y nunca se envían ni se guardan; la sugerencia exige confirmación humana y cobertura cartográfica suficiente.';details.append(note);
  const lat=document.createElement('input'),lon=document.createElement('input');for(const [input,ph] of [[lat,'Latitud (decimal)'],[lon,'Longitud (decimal)']]){input.type='number';input.step='any';input.placeholder=ph;input.autocomplete='off';input.setAttribute('aria-label',ph);details.append(input)}
  const msg=document.createElement('p');msg.setAttribute('role','status');
+ details.append(button('Localizar domicilio automáticamente con catálogo local',()=>{if(!valid())return;try{
+  if(!residential?.addressIndex?.size)throw Error('Carga primero un catálogo institucional verificado de domicilios en el mapa privado.');
+  if(!patient?.direccion?.trim()||!patient?.municipio?.trim()||!patient?.localidad?.trim())throw Error('Domicilio, municipio o localidad incompletos.');
+  if(!geoRows.length||!geoPeriod)throw Error('Carga cartografía y confirma su periodo.');
+  const matches=residential.addressIndex.get(addressKey(patient))||[];
+  if(matches.length!==1)throw Error(matches.length?'Coincidencia ambigua; requiere revisión humana.':'Domicilio sin coincidencia exacta en el catálogo local.');
+  const m=matches[0];key.value=locateAgeb(m.lon,m.lat);period.value=geoPeriod;confirm.checked=false;
+  msg.textContent='AGEB calculada: '+key.value+'. Revisa la coincidencia antes de confirmar y guardar.';
+ }catch(e){msg.textContent=e.message}}));
  details.append(button('Buscar AGEB localmente',()=>{if(!valid())return;try{if(!geoRows.length||!geoPeriod)throw Error('Importa primero la cartografía oficial en el panorama territorial');if(!lat.value.trim()||!lon.value.trim())throw Error('Introduce ambas coordenadas');const y=Number(lat.value),x=Number(lon.value);if(!Number.isFinite(x)||!Number.isFinite(y)||x< -116||x> -107||y<25||y>33)throw Error('Coordenadas fuera de la extensión de Sonora');key.value=locateAgeb(x,y);period.value=geoPeriod;confirm.checked=false;msg.textContent='AGEB sugerida: '+key.value+'. Verifica municipio, localidad, periodo y cobertura antes de confirmar.';lat.value='';lon.value=''}catch(e){msg.textContent=e.message}}),msg);host.append(details)
 }
 
@@ -170,7 +179,91 @@ function openGeo(host){
 }
 function initGeo(){const panel=document.querySelector('.nfs-map-panel');if(!panel)return;const b=button('Panorama territorial · AGEB',()=>openGeo(panel));panel.insertBefore(b,panel.querySelector('.nfs-map-frame'));window.addEventListener('nf:logout',gClean);const view=$('viewerSection');if(view)new MutationObserver(()=>{if(view.hidden)gClean()}).observe(view,{attributes:true,attributeFilter:['hidden']})}
 
-function init(){initNominal();initGeo();const body=$('recordsBody'),detail=$('detailContent');if(body)new MutationObserver(wirePending).observe(body,{childList:true});if(detail)new MutationObserver(wirePending).observe(detail,{childList:true});wirePending();const panel=document.querySelector('.nfs-map-panel');if(panel){const box=document.createElement('div');box.style.cssText='display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0;padding:12px;background:#edf5ee;border:1px solid #cce3d4;border-radius:12px';const btn=button('🔒 Mostrar folios privados',()=>toggle(btn));mapButton=btn;const msg=document.createElement('span');msg.id='nf-extra-message';msg.textContent='Capa exclusiva del visor autenticado; el mapa público no muestra folios.';box.append(btn,msg);panel.insertBefore(box,panel.querySelector('.nfs-map-frame'));const list=document.createElement('div');list.id='nf-private-list';list.hidden=true;list.style.cssText='margin:12px 0;padding:12px;border:1px solid #cce3d4;border-radius:12px;overflow-x:auto';panel.insertBefore(list,panel.querySelector('.nfs-map-frame'));panel.querySelector('iframe')?.addEventListener('load',()=>{if(active)send()})}}
+function init(){initNominal();initResidential();const body=$('recordsBody'),detail=$('detailContent');if(body)new MutationObserver(wirePending).observe(body,{childList:true});if(detail)new MutationObserver(wirePending).observe(detail,{childList:true});wirePending();}
+
+let residential=null, resSeq=0;
+const normTerr=s=>String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toUpperCase();
+const resValid=(p)=>residential===p&&geoAdmin()&&window.NFS_V1_BRIDGE?.getUser?.()?.id===p.uid&&!$('viewerSection')?.hidden;
+function closeResidential(){resSeq++;if(!residential)return;residential.map?.remove();residential.host.remove();residential=null;geoRows=[];geoPeriod='';}
+async function openMapFolio(f,p){
+ if(!resValid(p)||!p.rows.some(x=>x.folio===f))return;
+ const tr=Array.from($('recordsBody')?.rows||[]).find(x=>x.cells[0]?.textContent?.trim()===f);
+ if(tr?.cells[6]?.querySelector('button')){tr.cells[6].querySelector('button').click();return;}
+ // Direct authorized request even for records outside the initial 200-row list.
+ const bridge=window.NFS_V1_BRIDGE;
+ if(typeof bridge?.openDetail==='function'){await bridge.openDetail(f);if(resValid(p)&&$('folioHeading')?.textContent?.trim()===f)openNominal(f);return;}
+ const ticket=++resSeq;p.result.replaceChildren();gEl('p','Consultando expediente…',p.result);
+ try{const d=await rpc('nf_detalle_folio',{p_folio:f});if(!resValid(p)||ticket!==resSeq||d?.folio!==f)return;
+ p.result.replaceChildren();gEl('h4','Expediente '+f,p.result);gEl('p','Distrito '+d.distrito_id+' · '+d.estatus,p.result);
+ for(const v of d.consultas||[]){gEl('strong','Consulta '+v.numero_consulta+' · '+(v.fecha_valoracion||''),p.result);for(const k of ['peso_kg','talla_cm','pbm_cm','clasificacion_pz','clasificacion_pbm','resultado'])if(v.cedula?.[k]!=null)gEl('p',k.replaceAll('_',' ')+': '+v.cedula[k],p.result)}
+ const note=gEl('p','Detalle clínico autorizado. Para identidad nominal utiliza el visor de expedientes.',p.result);p.result.scrollIntoView({behavior:'smooth',block:'nearest'});
+ }catch(e){if(resValid(p)&&ticket===resSeq)p.result.textContent='No fue posible abrir el expediente.'}
+}
+function showResList(p,title,rows){if(!resValid(p))return;resSeq++;p.result.replaceChildren();gEl('h4',title+' · '+rows.length+' folios',p.result);
+ for(const r of rows){const row=gEl('div',null,p.result);row.style.cssText='display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:5px 0';row.append(button(r.folio,()=>openMapFolio(r.folio,p)));gEl('small',r.ageb?'AGEB '+r.ageb:'AGEB pendiente',row)}
+ if(!rows.length)gEl('p','Sin folios vinculados a esta selección.',p.result);
+}
+function resRender(p,fit=false){
+ if(!resValid(p)||!p.map)return;
+ if(p.layer){p.map.removeLayer(p.layer);p.layer=null}
+ const rows=p.rows.filter(r=>!p.district.value||String(r.distrito_id)===p.district.value);
+ const muniName=f=>f.properties?.nomgeo??f.properties?.NOMGEO??f.properties?.nom_mun??f.properties?.name??'';
+ const byMun=new Map(p.municipal.map(f=>[normTerr(muniName(f)),geoKey(f)]));
+ const muniKey=r=>byMun.get(normTerr(r.municipio))||null;
+ const detail=p.map.getZoom()>=10&&p.agebs.length>0;
+ const keys=new Map();for(const r of rows){const k=detail?(r.ageb_periodo===p.period.value.trim()?r.ageb:null):muniKey(r);if(k){if(!keys.has(k))keys.set(k,[]);keys.get(k).push(r)}}
+ const features=detail?p.agebs:p.municipal;
+ const color=n=>n>=10?'#ad3947':n>=5?'#da7239':n>=2?'#d6a03c':'#27805a';
+ const hits=new Set();
+ p.layer=L.geoJSON({type:'FeatureCollection',features},{style:f=>{const k=geoKey(f),n=p.highlight?keys.get(k)?.length||0:0;if(n)hits.add(k);return{color:n?'#245a47':'#92aa9e',weight:n?2:0.6,fillColor:n?color(n):'#dae5df',fillOpacity:n ? .78 : .22}},onEachFeature:(f,l)=>{const k=geoKey(f);const title=detail?'AGEB '+k:muniName(f);l.on('click',()=>{if(!resValid(p)||!p.highlight)return;const selected=keys.get(k)||[];showResList(p,title,selected);if(!detail&&p.agebs.length&&l.getBounds().isValid())p.map.fitBounds(l.getBounds(),{maxZoom:11});});}}).addTo(p.map);
+ const pending=rows.filter(x=>!x.ageb).length, unmatched=rows.filter(x=>!muniKey(x)).length;
+ const comparable=rows.filter(x=>x.ageb&&x.ageb_periodo===p.period.value.trim()).length;
+ p.status.textContent=rows.length+' folios · '+pending+' sin AGEB · '+unmatched+' sin municipio cartográfico reconocido · '+comparable+' AGEB del periodo seleccionado · '+hits.size+' polígonos resaltados ('+(detail?'AGEB':'municipios')+').';
+ if(fit){const marked=[];p.layer.eachLayer(l=>{if(hits.has(geoKey(l.feature)))marked.push(l)});const b=marked.length?L.featureGroup(marked).getBounds():p.layer.getBounds();if(b.isValid())p.map.fitBounds(b,{padding:[20,20],maxZoom:detail?13:9});}
+}
+async function resLoadRows(p){const seq=++p.query;p.highlight=false;p.rows=[];p.result.replaceChildren();resRender(p);p.status.textContent='Consultando todos los folios autorizados…';p.load.disabled=true;
+ try{let cursor=null;const all=[];for(;;){const batch=await rpc('nf_mapa_residencial_folios',{p_despues:cursor,p_limite:500});if(!resValid(p)||seq!==p.query)return;if(!Array.isArray(batch)||batch.some(x=>!/^NF-DS[1-6]-[0-9]{8}$/.test(x.folio)))throw Error('Respuesta inválida');all.push(...batch);if(batch.length<500)break;const next=batch.at(-1).folio;if(cursor&&next<=cursor)throw Error('Cursor inválido');cursor=next;}p.rows=all;p.highlight=true;resRender(p,true);
+ }catch(e){if(resValid(p)&&seq===p.query)p.status.textContent='No se pudo consultar la capa privada. Verifica que la migración esté aplicada y la sesión autorizada.'}finally{if(resValid(p)&&seq===p.query)p.load.disabled=false}}
+async function resLoadGeometry(p,files){const ticket=++p.geoQuery;p.geoStatus.textContent='Cargando cartografía pública…';try{
+ let all=[];if(files?.length){for(const f of files){const j=JSON.parse(await f.text());if(j.type!=='FeatureCollection'||!Array.isArray(j.features))throw Error('GeoJSON inválido');all.push(...j.features)}}
+ else{const endpoints=['mgem','agebu','agebr'];const data=await Promise.all(endpoints.map(async k=>{const r=await fetch('https://gaia.inegi.org.mx/wscatgeo/v2/geo/'+k+'/26',{credentials:'omit',referrerPolicy:'no-referrer'});if(!r.ok)throw Error('Fuente no disponible');const j=await r.json();if(j.type!=='FeatureCollection'||!Array.isArray(j.features))throw Error('Respuesta cartográfica inválida');return j.features}));all=data.flat()}
+ if(!resValid(p)||ticket!==p.geoQuery)return;
+ const m=all.filter(f=>/^26[0-9]{3}$/.test(geoKey(f))&&['Polygon','MultiPolygon'].includes(f.geometry?.type));
+ const a=all.filter(isGeoFeature);if(!m.length&&!a.length)throw Error('No se reconoció cartografía de Sonora');if(m.length)p.municipal=m;if(a.length)p.agebs=a;
+ geoRows=p.agebs;geoPeriod=/^[0-9]{4}(-[0-9]{2}(-[0-9]{2})?)?$/.test(p.period.value.trim())?p.period.value.trim():'';p.geoStatus.textContent=p.municipal.length+' municipios y '+p.agebs.length+' AGEB cargadas. Confirma periodo y cobertura antes de asignar.';resRender(p,true);
+ }catch(e){if(resValid(p)&&ticket===p.geoQuery)p.geoStatus.textContent='Cartografía no disponible o inválida. Importa los GeoJSON oficiales locales.'}}
+function openResidential(host){if(!geoAdmin()||!window.NFS_V1_BRIDGE?.getUser?.()?.id)return;if(residential){closeResidential();return}
+ const section=gEl('section',null,host);section.style.cssText='padding:16px;border:1px solid #b8d4c3;border-radius:12px;background:#f5faf6;margin:12px 0';const p={uid:window.NFS_V1_BRIDGE.getUser().id,host:section,rows:[],municipal:[],agebs:[],highlight:false,query:0,geoQuery:0};residential=p;
+ gEl('h3','Mapa residencial privado · municipios y AGEB',section);gEl('p','Solo Estatal/Maestro. El mapa no representa domicilios puntuales. Acerca el mapa para pasar de municipios a AGEB.',section);
+ const controls=gEl('div',null,section);controls.style.cssText='display:flex;gap:8px;flex-wrap:wrap;align-items:center';
+ p.load=button('Localizar pacientes',()=>resLoadRows(p));controls.append(p.load,button('Limpiar mapa',()=>{p.query++;p.rows=[];p.highlight=false;p.load.disabled=false;p.result.replaceChildren();resRender(p)}),button('Sin AGEB',()=>showResList(p,'Pendientes de AGEB',p.rows.filter(r=>!r.ageb&&(!p.district.value||String(r.distrito_id)===p.district.value)))));
+ p.district=gEl('select',null,controls);for(let i=0;i<=6;i++){const o=gEl('option',i?'DS0'+i:'Todo Sonora',p.district);o.value=i?String(i):''}p.district.onchange=()=>{p.result.replaceChildren();resRender(p,true)};
+ const lab=gEl('label','Periodo oficial de cartografía: ',section);p.period=gEl('input',null,lab);p.period.placeholder='AAAA o AAAA-MM';p.period.maxLength=10;p.period.onchange=()=>{geoPeriod=/^[0-9]{4}(-[0-9]{2}(-[0-9]{2})?)?$/.test(p.period.value.trim())?p.period.value.trim():'';resRender(p)};
+ const files=gEl('input',null,section);files.type='file';files.accept='.json,.geojson';files.multiple=true;files.onchange=()=>{const list=[...files.files];if(list.reduce((n,f)=>n+f.size,0)>80e6){p.geoStatus.textContent='Archivos exceden 80 MB';return}resLoadGeometry(p,list)};
+ section.append(button('Cargar cartografía INEGI',()=>resLoadGeometry(p)));
+ const addr=gEl('details',null,section);gEl('summary','Geocodificación residencial local (opcional)',addr);
+ gEl('p','Importa un catálogo institucional verificado en JSON: municipio, localidad, direccion, lat, lon y verificado=true. La búsqueda exige coincidencia exacta y única; no envía domicilios ni coordenadas a servicios externos.',addr);
+ const addrFile=gEl('input',null,addr);addrFile.type='file';addrFile.accept='.json';p.addressQuery=0;p.addressIndex=new Map();p.addressStatus=gEl('p','Sin catálogo de domicilios cargado.',addr);addrFile.onchange=()=>{p.addressIndex=new Map();loadAddressIndex(p,addrFile.files?.[0]);addrFile.value=''};addr.append(button('Borrar catálogo local',()=>{p.addressQuery++;p.addressIndex=new Map();p.addressStatus.textContent='Catálogo borrado de memoria.'}));
+ p.geoStatus=gEl('p','',section);p.status=gEl('p','',section);p.status.setAttribute('role','status');const node=gEl('div',null,section);node.style.cssText='height:clamp(360px,65vh,690px);background:#edf3ee;border-radius:10px';
+ p.result=gEl('div',null,section);p.result.style.cssText='margin-top:12px;max-height:400px;overflow:auto';
+ if(!window.L){p.status.textContent='Biblioteca Leaflet no disponible';return}p.map=L.map(node,{attributionControl:false}).setView([29.4,-110.6],6);p.map.on('zoomend',()=>resRender(p));setTimeout(()=>{if(resValid(p))p.map.invalidateSize()},120);resLoadGeometry(p);
+}
+function addressKey(d){return [d.municipio,d.localidad,d.direccion].map(normTerr).join('|')}
+async function loadAddressIndex(p,file){if(!resValid(p)||!file)return;const owner=p,ticket=++p.addressQuery;try{
+ if(file.size>25e6)throw Error('El archivo supera 25 MB');const j=JSON.parse(await file.text());if(!Array.isArray(j))throw Error('El catálogo debe ser una lista JSON');
+ const index=new Map();let accepted=0;
+ for(const d of j){if(d.verificado!==true||typeof d.lat!=='number'||typeof d.lon!=='number'||!Number.isFinite(d.lat)||!Number.isFinite(d.lon)||d.lat<25||d.lat>33||d.lon< -116||d.lon> -107||![d.direccion,d.localidad,d.municipio].every(v=>typeof v==='string'&&v.trim()))continue;const k=addressKey(d);if(!index.has(k))index.set(k,[]);index.get(k).push({lat:d.lat,lon:d.lon});accepted++}
+ if(!resValid(owner)||ticket!==p.addressQuery)return;p.addressIndex=index;p.addressStatus.textContent=accepted+' entradas verificadas cargadas solo en memoria. No se envía el catálogo a ningún servidor.';
+ }catch(e){if(resValid(owner)&&ticket===p.addressQuery){p.addressIndex=new Map();p.addressStatus.textContent='No fue posible cargar el catálogo local.'}}}
+function initResidential(){const panel=document.querySelector('.nfs-map-panel');if(!panel)return;
+ // Do not transfer clinical folios to the public iframe, even on the same origin.
+ panel.querySelector('.nfs-map-frame')?.remove();panel.querySelectorAll('.nfs-map-link').forEach(x=>x.remove());
+ const b=button('Abrir mapa privado de pacientes',()=>openResidential(panel));panel.append(b);
+ const update=()=>{b.hidden=!geoAdmin();if(!geoAdmin()||$('viewerSection')?.hidden)closeResidential()};
+ const view=$('viewerSection');if(view)new MutationObserver(update).observe(view,{attributes:true,attributeFilter:['hidden']});
+ window.addEventListener('nf:logout',()=>{closeResidential();update()});update();
+}
+
 window.addEventListener('nf:logout',()=>{clearPrivate();notify('Capa privada borrada al cerrar sesión');});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
