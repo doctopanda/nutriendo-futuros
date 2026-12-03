@@ -191,7 +191,7 @@ async function openMapFolio(f,p){
  if(tr?.cells[6]?.querySelector('button')){tr.cells[6].querySelector('button').click();return;}
  // Direct authorized request even for records outside the initial 200-row list.
  const bridge=window.NFS_V1_BRIDGE;
- if(typeof bridge?.openDetail==='function'){await bridge.openDetail(f);if(resValid(p))openNominal(f);return;}
+ if(typeof bridge?.openDetail==='function'){await bridge.openDetail(f);if(resValid(p)&&$('folioHeading')?.textContent?.trim()===f)openNominal(f);return;}
  const ticket=++resSeq;p.result.replaceChildren();gEl('p','Consultando expediente…',p.result);
  try{const d=await rpc('nf_detalle_folio',{p_folio:f});if(!resValid(p)||ticket!==resSeq||d?.folio!==f)return;
  p.result.replaceChildren();gEl('h4','Expediente '+f,p.result);gEl('p','Distrito '+d.distrito_id+' · '+d.estatus,p.result);
@@ -230,7 +230,7 @@ async function resLoadGeometry(p,files){const ticket=++p.geoQuery;p.geoStatus.te
  if(!resValid(p)||ticket!==p.geoQuery)return;
  const m=all.filter(f=>/^26[0-9]{3}$/.test(geoKey(f))&&['Polygon','MultiPolygon'].includes(f.geometry?.type));
  const a=all.filter(isGeoFeature);if(!m.length&&!a.length)throw Error('No se reconoció cartografía de Sonora');if(m.length)p.municipal=m;if(a.length)p.agebs=a;
- geoRows=p.agebs;geoPeriod=p.period.value.trim();p.geoStatus.textContent=p.municipal.length+' municipios y '+p.agebs.length+' AGEB cargadas. Confirma periodo y cobertura antes de asignar.';resRender(p,true);
+ geoRows=p.agebs;geoPeriod=/^[0-9]{4}(-[0-9]{2}(-[0-9]{2})?)?$/.test(p.period.value.trim())?p.period.value.trim():'';p.geoStatus.textContent=p.municipal.length+' municipios y '+p.agebs.length+' AGEB cargadas. Confirma periodo y cobertura antes de asignar.';resRender(p,true);
  }catch(e){if(resValid(p)&&ticket===p.geoQuery)p.geoStatus.textContent='Cartografía no disponible o inválida. Importa los GeoJSON oficiales locales.'}}
 function openResidential(host){if(!geoAdmin()||!window.NFS_V1_BRIDGE?.getUser?.()?.id)return;if(residential){closeResidential();return}
  const section=gEl('section',null,host);section.style.cssText='padding:16px;border:1px solid #b8d4c3;border-radius:12px;background:#f5faf6;margin:12px 0';const p={uid:window.NFS_V1_BRIDGE.getUser().id,host:section,rows:[],municipal:[],agebs:[],highlight:false,query:0,geoQuery:0};residential=p;
@@ -243,18 +243,18 @@ function openResidential(host){if(!geoAdmin()||!window.NFS_V1_BRIDGE?.getUser?.(
  section.append(button('Cargar cartografía INEGI',()=>resLoadGeometry(p)));
  const addr=gEl('details',null,section);gEl('summary','Geocodificación residencial local (opcional)',addr);
  gEl('p','Importa un catálogo institucional verificado en JSON: municipio, localidad, direccion, lat, lon y verificado=true. La búsqueda exige coincidencia exacta y única; no envía domicilios ni coordenadas a servicios externos.',addr);
- const addrFile=gEl('input',null,addr);addrFile.type='file';addrFile.accept='.json';p.addressIndex=new Map();p.addressStatus=gEl('p','Sin catálogo de domicilios cargado.',addr);addrFile.onchange=()=>{p.addressIndex=new Map();loadAddressIndex(p,addrFile.files?.[0]);addrFile.value=''};addr.append(button('Borrar catálogo local',()=>{p.addressIndex=new Map();p.addressStatus.textContent='Catálogo borrado de memoria.'}));
+ const addrFile=gEl('input',null,addr);addrFile.type='file';addrFile.accept='.json';p.addressQuery=0;p.addressIndex=new Map();p.addressStatus=gEl('p','Sin catálogo de domicilios cargado.',addr);addrFile.onchange=()=>{p.addressIndex=new Map();loadAddressIndex(p,addrFile.files?.[0]);addrFile.value=''};addr.append(button('Borrar catálogo local',()=>{p.addressQuery++;p.addressIndex=new Map();p.addressStatus.textContent='Catálogo borrado de memoria.'}));
  p.geoStatus=gEl('p','',section);p.status=gEl('p','',section);p.status.setAttribute('role','status');const node=gEl('div',null,section);node.style.cssText='height:clamp(360px,65vh,690px);background:#edf3ee;border-radius:10px';
  p.result=gEl('div',null,section);p.result.style.cssText='margin-top:12px;max-height:400px;overflow:auto';
  if(!window.L){p.status.textContent='Biblioteca Leaflet no disponible';return}p.map=L.map(node,{attributionControl:false}).setView([29.4,-110.6],6);p.map.on('zoomend',()=>resRender(p));setTimeout(()=>{if(resValid(p))p.map.invalidateSize()},120);resLoadGeometry(p);
 }
 function addressKey(d){return [d.municipio,d.localidad,d.direccion].map(normTerr).join('|')}
-async function loadAddressIndex(p,file){if(!resValid(p)||!file)return;const owner=p;try{
+async function loadAddressIndex(p,file){if(!resValid(p)||!file)return;const owner=p,ticket=++p.addressQuery;try{
  if(file.size>25e6)throw Error('El archivo supera 25 MB');const j=JSON.parse(await file.text());if(!Array.isArray(j))throw Error('El catálogo debe ser una lista JSON');
  const index=new Map();let accepted=0;
  for(const d of j){if(d.verificado!==true||typeof d.lat!=='number'||typeof d.lon!=='number'||!Number.isFinite(d.lat)||!Number.isFinite(d.lon)||d.lat<25||d.lat>33||d.lon< -116||d.lon> -107||![d.direccion,d.localidad,d.municipio].every(v=>typeof v==='string'&&v.trim()))continue;const k=addressKey(d);if(!index.has(k))index.set(k,[]);index.get(k).push({lat:d.lat,lon:d.lon});accepted++}
- if(!resValid(owner))return;p.addressIndex=index;p.addressStatus.textContent=accepted+' entradas verificadas cargadas solo en memoria. No se envía el catálogo a ningún servidor.';
- }catch(e){if(resValid(owner)){p.addressIndex=new Map();p.addressStatus.textContent='No fue posible cargar el catálogo local.'}}}
+ if(!resValid(owner)||ticket!==p.addressQuery)return;p.addressIndex=index;p.addressStatus.textContent=accepted+' entradas verificadas cargadas solo en memoria. No se envía el catálogo a ningún servidor.';
+ }catch(e){if(resValid(owner)&&ticket===p.addressQuery){p.addressIndex=new Map();p.addressStatus.textContent='No fue posible cargar el catálogo local.'}}}
 function initResidential(){const panel=document.querySelector('.nfs-map-panel');if(!panel)return;
  // Do not transfer clinical folios to the public iframe, even on the same origin.
  panel.querySelector('.nfs-map-frame')?.remove();panel.querySelectorAll('.nfs-map-link').forEach(x=>x.remove());
