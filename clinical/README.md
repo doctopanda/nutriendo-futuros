@@ -1,0 +1,10 @@
+# Apoyo antropométrico experimental · 6–59 meses
+
+Fuentes: OMS, guía de 2023 https://www.who.int/publications/i/item/9789240082830 ; identificación de desnutrición aguda grave https://www.who.int/tools/elena/interventions/sam-identification ; moderada https://www.who.int/tools/elena/interventions/food-children-mam ; guía de implementación https://www.who.int/publications/i/item/9789240122840 .
+
+El módulo recibe edad en meses cumplidos, Z peso/talla o longitud ya calculado, PBM en mm y confirmación de edema bilateral con fóvea. Prioriza criterios graves y moderados incluso si faltan otros campos. Ausencia de criterios detectados no equivale a diagnóstico de normalidad. Fuera de 6–59 meses no aplica. El filtro experimental Z fuera de [-5,+5] exige revisar medición y cálculo; no equivale a descartar gravedad clínica. Verificar unidades y plausibilidad de PBM antes de integrar. No transforma la clasificación institucional DAL/DAM/DAG, no escribe expedientes, no receta ni decide alta o ingreso. El módulo no está conectado a la captura. Se requieren aprobación clínica e institucional, tablas OMS oficiales, cálculo validado de edad y Z, y revisión del tratamiento de datos extremos.
+
+20 casos de funciones ejecutados en el entorno JavaScript de desarrollo; repetir con `node clinical/nutrition-screen.test.mjs` en el repositorio. El archivo Node y las pruebas de navegador no se ejecutaron aquí.
+
+## Visor
+El panel operativo utiliza la RPC ya existente nf_resumen_distrito, sin ampliar permisos ni añadir funciones de servidor. Calcula proporción en seguimiento y promedio de valoraciones por expediente; no son cobertura ni cumplimiento de citas. Los resultados se limpian durante carga, error y cierre de sesión; se descartan respuestas tardías por identificador de solicitud y contexto de sesión. Falta prueba autenticada de escritorio/móvil, incluidas carreras de sesión, y revisión de privacidad de celdas pequeñas. Los filtros y gráficos detallados siguen en el laboratorio sintético hasta contar con una API autorizada. No desplegar como herramienta clínica sin validación.
