@@ -45,7 +45,54 @@ async function toggle(btn){
   notify('Capa privada: '+records.length+' folios autorizados, '+located+' con ubicación institucional verificada. Los folios sin coordenadas permanecen en el listado.');
  }catch(e){if(ticket===generation){clearPrivate();notify(e.message,true)}}finally{if(ticket===generation)btn.disabled=false}
 }
-function init(){const body=$('recordsBody'),detail=$('detailContent');if(body)new MutationObserver(wirePending).observe(body,{childList:true});if(detail)new MutationObserver(wirePending).observe(detail,{childList:true});wirePending();const panel=document.querySelector('.nfs-map-panel');if(panel){const box=document.createElement('div');box.style.cssText='display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0;padding:12px;background:#edf5ee;border:1px solid #cce3d4;border-radius:12px';const btn=button('🔒 Mostrar folios privados',()=>toggle(btn));mapButton=btn;const msg=document.createElement('span');msg.id='nf-extra-message';msg.textContent='Capa exclusiva del visor autenticado; el mapa público no muestra folios.';box.append(btn,msg);panel.insertBefore(box,panel.querySelector('.nfs-map-frame'));const list=document.createElement('div');list.id='nf-private-list';list.hidden=true;list.style.cssText='margin:12px 0;padding:12px;border:1px solid #cce3d4;border-radius:12px;overflow-x:auto';panel.insertBefore(list,panel.querySelector('.nfs-map-frame'));panel.querySelector('iframe')?.addEventListener('load',()=>{if(active)send()})}}
+
+let nominalSeq=0,nominalPanel=null;
+const adminNominal=()=>['admin_estatal','admin_maestro'].includes(window.NFS_V1_BRIDGE?.getRole?.()?.rol);
+function clearNominal(){nominalSeq++;if(nominalPanel){nominalPanel.replaceChildren();nominalPanel.hidden=true}}
+function nominalField(parent,label,val){const div=document.createElement('div');div.className='securityItem';const h=document.createElement('strong');h.textContent=label;const p=document.createElement('p');p.textContent=val==null||val===''?'No capturado':String(val);div.append(h,p);parent.append(div)}
+async function openNominal(folio){
+ clearNominal();if(!adminNominal())return;
+ const host=$('folioDetail');if(!host)return;
+ if(!nominalPanel){nominalPanel=document.createElement('section');nominalPanel.id='nf-nominal-private';nominalPanel.style.cssText='margin:16px 0;padding:16px;border:1px solid #cce3d4;border-radius:12px;background:#f1f7f2';host.insertBefore(nominalPanel,$('detailContent'))}
+ const ticket=nominalSeq,user=window.NFS_V1_BRIDGE?.getUser?.()?.id;
+ const valid=()=>ticket===nominalSeq&&adminNominal()&&window.NFS_V1_BRIDGE?.getUser?.()?.id===user;
+ nominalPanel.hidden=false;nominalPanel.textContent='Consultando expediente nominal autorizado…';
+ try{
+  const d=await rpc('nf_expediente_nominal',{p_folio:folio});if(!valid())return;
+  nominalPanel.replaceChildren();
+  const h=document.createElement('h3');h.textContent='Expediente nominal · '+folio;nominalPanel.append(h);
+  const note=document.createElement('p');note.textContent='Acceso restringido. Consulta registrada en bitácora.';nominalPanel.append(note);
+  const grid=document.createElement('div');grid.className='securityList';
+  for(const [label,k] of [['Nombre','nombre'],['CURP','curp'],['Fecha de nacimiento','fecha_nacimiento'],['Sexo','sexo'],['Cuidador','cuidador'],['Domicilio','direccion'],['Teléfono','telefono'],['Municipio','municipio'],['Localidad','localidad'],['CLUES','clues']])nominalField(grid,label,d[k]);
+  nominalPanel.append(grid);
+  const ah=document.createElement('h3');ah.textContent='AGEB de residencia';nominalPanel.append(ah);
+  const ap=document.createElement('p');ap.textContent=d.ageb?d.ageb+' · '+d.ageb_periodo+' · revisión manual declarada':'Pendiente de identificación cartográfica';nominalPanel.append(ap);
+  const hint=document.createElement('p');hint.textContent='Consulta la cartografía oficial desde el enlace y registra la clave completa (urbana 13 caracteres, rural 9). No se transmite el domicilio ni el folio al sitio externo.';nominalPanel.append(hint);
+  const a=document.createElement('a');a.href='https://www.inegi.org.mx/app/mapa/malla/default.aspx';a.target='_blank';a.rel='noopener noreferrer';a.referrerPolicy='no-referrer';a.textContent='Consultar malla geoestadística INEGI';nominalPanel.append(a);
+  const form=document.createElement('div');form.style.cssText='display:flex;flex-direction:column;gap:8px;margin-top:12px';
+  const label1=document.createElement('label');label1.textContent='CVEGEO completa de Sonora';const key=document.createElement('input');key.maxLength=14;key.value=d.ageb||'';key.placeholder='9 o 13 caracteres';label1.append(key);
+  const label2=document.createElement('label');label2.textContent='Periodo de cartografía (AAAA o AAAA-MM)';const period=document.createElement('input');period.maxLength=10;period.value=d.ageb_periodo||'';label2.append(period);
+  const label3=document.createElement('label'),check=document.createElement('input');check.type='checkbox';label3.append(check,document.createTextNode(' Confirmo que revisé el domicilio en la cartografía oficial y corresponde a esta AGEB.'));
+  const result=document.createElement('p');result.setAttribute('role','status');
+  const save=button('Registrar AGEB',async()=>{if(!valid())return;save.disabled=true;try{const q=await rpc('nf_asignar_ageb_residencial',{p_folio:folio,p_cvegeo:key.value,p_periodo:period.value,p_confirmacion:check.checked});if(!valid())return;ap.textContent=q.ageb+' · '+q.periodo+' · revisión manual declarada';result.textContent='Asignación registrada y auditada.';check.checked=false}catch(e){if(valid())result.textContent=e.message}finally{if(valid())save.disabled=false}});
+  if(!d.direccion?.trim()||!d.municipio?.trim()||!d.localidad?.trim()){save.disabled=true;result.textContent='Completa domicilio, municipio y localidad antes de identificar la AGEB.'}
+  form.append(label1,label2,label3,save,result);nominalPanel.append(form);
+ }catch(e){if(valid())nominalPanel.textContent='No fue posible consultar el expediente nominal.'}
+}
+function wireFolioClicks(){
+ const body=$('recordsBody');if(!body)return;
+ for(const tr of body.rows){const td=tr.cells?.[0];const folio=td?.textContent?.trim();if(!td||!/^NF-DS[1-6]-[0-9]{8}$/.test(folio)||td.querySelector('button'))continue;
+  const b=button(folio,()=>tr.cells[6]?.querySelector('button')?.click());b.style.cssText='color:inherit;text-decoration:underline;background:transparent;padding:4px;border:none;font-weight:700';td.replaceChildren(b);
+ }
+}
+function initNominal(){
+ const body=$('recordsBody');if(body){new MutationObserver(wireFolioClicks).observe(body,{childList:true});wireFolioClicks();body.addEventListener('click',ev=>{const b=ev.target.closest('button');const tr=b?.closest('tr');if(!tr||b!==tr.cells[6]?.querySelector('button'))return;const f=tr.cells[0]?.textContent?.trim();if(/^NF-DS[1-6]-[0-9]{8}$/.test(f))openNominal(f);});}
+ $('closeDetail')?.addEventListener('click',clearNominal);
+ const view=$('viewerSection');if(view)new MutationObserver(()=>{if(view.hidden)clearNominal()}).observe(view,{attributes:true,attributeFilter:['hidden']});
+ window.addEventListener('nf:logout',clearNominal);
+}
+
+function init(){initNominal();const body=$('recordsBody'),detail=$('detailContent');if(body)new MutationObserver(wirePending).observe(body,{childList:true});if(detail)new MutationObserver(wirePending).observe(detail,{childList:true});wirePending();const panel=document.querySelector('.nfs-map-panel');if(panel){const box=document.createElement('div');box.style.cssText='display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0;padding:12px;background:#edf5ee;border:1px solid #cce3d4;border-radius:12px';const btn=button('🔒 Mostrar folios privados',()=>toggle(btn));mapButton=btn;const msg=document.createElement('span');msg.id='nf-extra-message';msg.textContent='Capa exclusiva del visor autenticado; el mapa público no muestra folios.';box.append(btn,msg);panel.insertBefore(box,panel.querySelector('.nfs-map-frame'));const list=document.createElement('div');list.id='nf-private-list';list.hidden=true;list.style.cssText='margin:12px 0;padding:12px;border:1px solid #cce3d4;border-radius:12px;overflow-x:auto';panel.insertBefore(list,panel.querySelector('.nfs-map-frame'));panel.querySelector('iframe')?.addEventListener('load',()=>{if(active)send()})}}
 window.addEventListener('nf:logout',()=>{clearPrivate();notify('Capa privada borrada al cerrar sesión');});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
