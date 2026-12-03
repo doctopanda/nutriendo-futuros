@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+const html=fs.readFileSync(new URL('../visor/index.html',import.meta.url),'utf8');
+const lines=html.split('\n');
+const fld=lines.filter(s=>s.startsWith(' function fld('));
+assert.equal(fld.length,1,'Generador de campos único');
+const start=lines.findIndex(s=>s.startsWith(' let nfNextGenRequest='));
+const end=lines.findIndex(s=>s.includes('No se pudo consultar el resumen. Intenta actualizar'));
+assert.ok(start>=0&&end>start,'Bloque de panorama presente');
+assert.ok(html.includes('20261203-swarm2'),'Conservar SWARM 2');
+assert.ok(html.includes('id="nfNextGenPanel"'),'Panel presente');
+const element=()=>({style:{},dataset:{},children:[],textContent:'',hidden:false,appendChild(x){this.children.push(x)},addEventListener(){},setAttribute(k,v){this[k]=v}});
+const nodes=new Map(),events={};
+const context=vm.createContext({document:{createElement:element},window:{addEventListener(k,v){events[k]=v}},$:(id)=>{if(!nodes.has(id))nodes.set(id,element());return nodes.get(id)},api:null,role:null,currentUser:null});
+vm.runInContext(fld[0],context);
+for(const scope of ['capture','followup'])for(const key of ['pz_plt','pz_lte','pz_pe']){
+ const input=context.fld(key,key,'number',false,[],scope).children[1];
+ assert.equal(input.min,undefined,key+' sin mínimo artificial');assert.equal(input.max,undefined);assert.equal(input.step,'.01');
+}
+for(const key of ['peso_kg','talla_cm'])assert.equal(context.fld(key,key,'number',false,[],'capture').children[1].min,'0');
+vm.runInContext(lines.slice(start,end+1).join('\n'),context);
+context.role={rol:'supervisor_distrital',distrito_id:1};context.currentUser={id:'ficticio'};
+context.api={rpc:async()=>({data:{expedientes:10,en_seguimiento:4,valoraciones:15,distritos:1}})};
+await context.refreshKPIs();
+assert.equal(nodes.get('nfNextGenFollowup').textContent,'40 %');
+assert.equal(nodes.get('nfNextGenMean').textContent,'1.5');
+assert.equal(nodes.get('nfNextGenBar').style.width,'40%');
+context.api={rpc:async()=>({data:{expedientes:0,en_seguimiento:0,valoraciones:0,distritos:0}})};
+await context.refreshKPIs();assert.equal(nodes.get('nfNextGenFollowup').textContent,'N/C');
+context.api={rpc:async()=>({data:{expedientes:1,en_seguimiento:2,valoraciones:1,distritos:1}})};
+await context.refreshKPIs();assert.equal(nodes.get('kpiRecords').textContent,'—');
+let resolve;context.api={rpc:()=>new Promise(r=>{resolve=r})};
+const pending=context.refreshKPIs();context.role=null;context.currentUser=null;events['nf:logout']();
+resolve({data:{expedientes:99,en_seguimiento:99,valoraciones:99,distritos:1}});await pending;
+assert.equal(nodes.get('kpiRecords').textContent,'—');assert.equal(nodes.get('nfNextGenPanel').hidden,true);
+console.log('Regresión NEXT GEN: generador de campos, límites, resumen, datos vacíos, datos inválidos y respuesta tardía tras logout: OK.');
