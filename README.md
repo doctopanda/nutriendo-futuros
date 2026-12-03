@@ -1,4 +1,4 @@
-# 🌱 Nutriendo Futuros Saludables · Mapa Sonora v9
+# 🌱 Nutriendo Futuros · Mapa Sonora v9
 
 Este **repositorio público** alberga el mapa territorial, catálogos no nominales y desde el 3 de noviembre de 2026 la **interfaz institucional v5.5** (HTML/JS). La publicación del código de cliente **NO publica ni contiene** bases de pacientes, historiales, contraseñas ni referencias nominales: esos registros permanecen en Supabase con control de acceso de servidor. El código del navegador, incluido el valor público `sb_publishable_…`, es accesible para cualquiera; la seguridad debe descansar en Auth, permisos SQL y RPCs, nunca en ocultar el HTML.
 
