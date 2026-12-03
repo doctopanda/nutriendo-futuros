@@ -77,7 +77,7 @@ async function openNominal(folio){
   const result=document.createElement('p');result.setAttribute('role','status');
   const save=button('Registrar AGEB',async()=>{if(!valid())return;save.disabled=true;try{const q=await rpc('nf_asignar_ageb_residencial',{p_folio:folio,p_cvegeo:key.value,p_periodo:period.value,p_confirmacion:check.checked});if(!valid())return;ap.textContent=q.ageb+' · '+q.periodo+' · revisión manual declarada';result.textContent='Asignación registrada y auditada.';check.checked=false;if(geoPanel)loadGeo()}catch(e){if(valid())result.textContent=e.message}finally{if(valid())save.disabled=false}});
   if(!d.direccion?.trim()||!d.municipio?.trim()||!d.localidad?.trim()){save.disabled=true;result.textContent='Completa domicilio, municipio y localidad antes de identificar la AGEB.'}
-  form.append(label1,label2,label3,save,result);nominalPanel.append(form);syncNominalVisibility();
+  localAgebWidget(form,key,period,check,valid);form.append(label1,label2,label3,save,result);nominalPanel.append(form);syncNominalVisibility();
  }catch(e){if(valid())nominalPanel.textContent='No fue posible consultar el expediente nominal.'}
 }
 function wireFolioClicks(){
@@ -98,7 +98,7 @@ function initNominal(){
 let geoPanel=null,geoBody=null,geoMap=null,geoLayer=null,geoRows=[],geoData=null,geoTicket=0,geoPeriod='',geoDistrict=null,geoStatus=null,geoFiles=null;
 const geoAdmin=()=>['admin_estatal','admin_maestro'].includes(window.NFS_V1_BRIDGE?.getRole?.()?.rol);
 function gEl(tag,text,parent){const e=document.createElement(tag);if(text!=null)e.textContent=String(text);if(parent)parent.append(e);return e}
-function gClean(){geoTicket++;geoData=null;geoRows=[];geoPeriod='';if(geoMap){geoMap.remove();geoMap=null;geoLayer=null}if(geoPanel){geoPanel.replaceChildren();geoPanel.hidden=true;geoPanel=null}geoBody=null;geoStatus=null;geoFiles=null}
+function gClean(){geoTicket++;geoData=null;geoRows=[];geoPeriod='';if(geoMap){geoMap.remove();geoMap=null;geoLayer=null}if(geoPanel){geoPanel.remove();geoPanel=null}geoBody=null;geoStatus=null;geoFiles=null}
 function geoKey(f){const p=f?.properties||{};return String(p.cvegeo??p.CVEGEO??p.cve_geo??'').trim().toUpperCase()}
 function renderGeo(){
  if(!geoBody||!geoData||!geoAdmin())return;
@@ -118,6 +118,18 @@ function renderGeo(){
  if(!(d.agebs||[]).length)gEl('p','No hay AGEB asignadas en esta selección. No equivale a ausencia de pacientes.',wrap);
  drawGeo();
 }
+
+function pointRing(x,y,ring){let inside=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const [a,b]=ring[j],[c,d]=ring[i];const dx=c-a,dy=d-b,cross=(x-a)*dy-(y-b)*dx;if(Math.abs(cross)<1e-10&&x>=Math.min(a,c)-1e-10&&x<=Math.max(a,c)+1e-10&&y>=Math.min(b,d)-1e-10&&y<=Math.max(b,d)+1e-10)return -1;if((b>y)!==(d>y)&&x<(c-a)*(y-b)/(d-b)+a)inside=!inside}return inside?1:0}
+function pointFeature(x,y,f){const ps=f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates;let found=false;for(const p of ps){const shell=pointRing(x,y,p[0]);if(shell===-1)return -1;if(!shell)continue;let hole=false;for(const r of p.slice(1)){const h=pointRing(x,y,r);if(h===-1)return -1;if(h)hole=true}if(!hole)found=true}return found?1:0}
+function locateAgeb(x,y){const by=new Map();let boundary=false;for(const f of geoRows){const r=pointFeature(x,y,f);if(r===-1)boundary=true;if(r===1)by.set(geoKey(f),true)}const matches=[...by.keys()];const urb=matches.filter(k=>k.length===13),rur=matches.filter(k=>k.length===9);if(boundary||urb.length>1||(!urb.length&&rur.length>1))throw Error('Punto limítrofe o coincidencia ambigua; requiere revisión cartográfica manual.');if(urb.length===1)return urb[0];if(rur.length===1){if(!geoRows.some(f=>geoKey(f).length===13))throw Error('Carga también la capa urbana antes de sugerir una AGEB rural.');return rur[0]}throw Error('Sin coincidencia en las capas importadas. Comprueba cobertura y coordenadas.')}
+function localAgebWidget(host,key,period,confirm,valid){
+ const details=document.createElement('details');const summary=document.createElement('summary');summary.textContent='Identificar AGEB a partir de coordenadas verificadas (opcional)';details.append(summary);
+ const note=document.createElement('p');note.textContent='Primero importa las capas oficiales en Panorama territorial. Introduce coordenadas verificadas del domicilio. Se procesan localmente y nunca se envían ni se guardan; la sugerencia exige confirmación humana y cobertura cartográfica suficiente.';details.append(note);
+ const lat=document.createElement('input'),lon=document.createElement('input');for(const [input,ph] of [[lat,'Latitud (decimal)'],[lon,'Longitud (decimal)']]){input.type='number';input.step='any';input.placeholder=ph;input.autocomplete='off';input.setAttribute('aria-label',ph);details.append(input)}
+ const msg=document.createElement('p');msg.setAttribute('role','status');
+ details.append(button('Buscar AGEB localmente',()=>{if(!valid())return;try{if(!geoRows.length||!geoPeriod)throw Error('Importa primero la cartografía oficial en el panorama territorial');if(!lat.value.trim()||!lon.value.trim())throw Error('Introduce ambas coordenadas');const y=Number(lat.value),x=Number(lon.value);if(!Number.isFinite(x)||!Number.isFinite(y)||x< -116||x> -107||y<25||y>33)throw Error('Coordenadas fuera de la extensión de Sonora');key.value=locateAgeb(x,y);period.value=geoPeriod;confirm.checked=false;msg.textContent='AGEB sugerida: '+key.value+'. Verifica municipio, localidad, periodo y cobertura antes de confirmar.';lat.value='';lon.value=''}catch(e){msg.textContent=e.message}}),msg);host.append(details)
+}
+
 function drawGeo(){
  if(!geoMap||!geoData||!geoAdmin())return;
  if(geoLayer){geoMap.removeLayer(geoLayer);geoLayer=null}
