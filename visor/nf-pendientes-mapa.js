@@ -75,7 +75,7 @@ async function openNominal(folio){
   const label2=document.createElement('label');label2.textContent='Periodo de cartografía (AAAA o AAAA-MM)';const period=document.createElement('input');period.maxLength=10;period.value=d.ageb_periodo||'';label2.append(period);
   const label3=document.createElement('label'),check=document.createElement('input');check.type='checkbox';label3.append(check,document.createTextNode(' Confirmo que revisé el domicilio en la cartografía oficial y corresponde a esta AGEB.'));
   const result=document.createElement('p');result.setAttribute('role','status');
-  const save=button('Registrar AGEB',async()=>{if(!valid())return;save.disabled=true;try{const q=await rpc('nf_asignar_ageb_residencial',{p_folio:folio,p_cvegeo:key.value,p_periodo:period.value,p_confirmacion:check.checked});if(!valid())return;ap.textContent=q.ageb+' · '+q.periodo+' · revisión manual declarada';result.textContent='Asignación registrada y auditada.';check.checked=false}catch(e){if(valid())result.textContent=e.message}finally{if(valid())save.disabled=false}});
+  const save=button('Registrar AGEB',async()=>{if(!valid())return;save.disabled=true;try{const q=await rpc('nf_asignar_ageb_residencial',{p_folio:folio,p_cvegeo:key.value,p_periodo:period.value,p_confirmacion:check.checked});if(!valid())return;ap.textContent=q.ageb+' · '+q.periodo+' · revisión manual declarada';result.textContent='Asignación registrada y auditada.';check.checked=false;if(geoPanel)loadGeo()}catch(e){if(valid())result.textContent=e.message}finally{if(valid())save.disabled=false}});
   if(!d.direccion?.trim()||!d.municipio?.trim()||!d.localidad?.trim()){save.disabled=true;result.textContent='Completa domicilio, municipio y localidad antes de identificar la AGEB.'}
   form.append(label1,label2,label3,save,result);nominalPanel.append(form);syncNominalVisibility();
  }catch(e){if(valid())nominalPanel.textContent='No fue posible consultar el expediente nominal.'}
@@ -94,7 +94,71 @@ function initNominal(){
  window.addEventListener('nf:logout',clearNominal);
 }
 
-function init(){initNominal();const body=$('recordsBody'),detail=$('detailContent');if(body)new MutationObserver(wirePending).observe(body,{childList:true});if(detail)new MutationObserver(wirePending).observe(detail,{childList:true});wirePending();const panel=document.querySelector('.nfs-map-panel');if(panel){const box=document.createElement('div');box.style.cssText='display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0;padding:12px;background:#edf5ee;border:1px solid #cce3d4;border-radius:12px';const btn=button('🔒 Mostrar folios privados',()=>toggle(btn));mapButton=btn;const msg=document.createElement('span');msg.id='nf-extra-message';msg.textContent='Capa exclusiva del visor autenticado; el mapa público no muestra folios.';box.append(btn,msg);panel.insertBefore(box,panel.querySelector('.nfs-map-frame'));const list=document.createElement('div');list.id='nf-private-list';list.hidden=true;list.style.cssText='margin:12px 0;padding:12px;border:1px solid #cce3d4;border-radius:12px;overflow-x:auto';panel.insertBefore(list,panel.querySelector('.nfs-map-frame'));panel.querySelector('iframe')?.addEventListener('load',()=>{if(active)send()})}}
+
+let geoPanel=null,geoBody=null,geoMap=null,geoLayer=null,geoRows=[],geoData=null,geoTicket=0,geoPeriod='',geoDistrict=null,geoStatus=null,geoFiles=null;
+const geoAdmin=()=>['admin_estatal','admin_maestro'].includes(window.NFS_V1_BRIDGE?.getRole?.()?.rol);
+function gEl(tag,text,parent){const e=document.createElement(tag);if(text!=null)e.textContent=String(text);if(parent)parent.append(e);return e}
+function gClean(){geoTicket++;geoData=null;geoRows=[];geoPeriod='';if(geoMap){geoMap.remove();geoMap=null;geoLayer=null}if(geoPanel){geoPanel.replaceChildren();geoPanel.hidden=true;geoPanel=null}geoBody=null;geoStatus=null;geoFiles=null}
+function geoKey(f){const p=f?.properties||{};return String(p.cvegeo??p.CVEGEO??p.cve_geo??'').trim().toUpperCase()}
+function renderGeo(){
+ if(!geoBody||!geoData||!geoAdmin())return;
+ const d=geoData;geoBody.replaceChildren();
+ const cards=gEl('div',null,geoBody);cards.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin:12px 0';
+ const pct=(n)=>d.total?Math.round(100*n/d.total)+'%':'Sin denominador';
+ for(const [name,val] of [['Expedientes',d.total],['En seguimiento',d.en_seguimiento],['Con valoración',d.con_valoracion],['Con ≥2 consultas',d.con_segunda_consulta],['AGEB asignada',d.ageb_asignada+' / '+d.total],['Cobertura AGEB',pct(d.ageb_asignada)],['Domicilio completo',d.domicilio_completo],['Sin AGEB · domicilio completo',d.sin_ageb_domicilio_completo],['Sin AGEB · domicilio incompleto',d.sin_ageb_domicilio_incompleto]]){const c=gEl('div',null,cards);c.style.cssText='padding:12px;border:1px solid #d1e4d7;border-radius:10px;background:white';gEl('small',name,c);const b=gEl('strong',val,c);b.style.cssText='display:block;font-size:22px;color:#235e45'}
+ const charts=gEl('div',null,geoBody);charts.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px';
+ for(const [title,rows] of [['Última valoración · clasificación Z',d.pz],['Última valoración · clasificación PBM',d.pbm]]){const c=gEl('div',null,charts);gEl('h4',title,c);for(const x of rows||[]){const r=gEl('div',null,c);r.style.marginBottom='8px';gEl('span',x.categoria+' · '+x.total,r);const track=gEl('div',null,r);track.style.cssText='height:8px;border-radius:6px;background:#e5eee8;overflow:hidden';const fill=gEl('div',null,track);fill.style.cssText='height:100%;width:'+(d.total?100*x.total/d.total:0)+'%;background:'+({DAG:'#bc534f',DAM:'#d09242',DAL:'#d5b74c','Sin DAI':'#448e67'}[x.categoria]||'#85958d')}}
+ if(!(rows||[]).length)gEl('p','Sin expedientes en la selección.',c)}
+ gEl('p','Las clasificaciones Z y PBM se muestran por separado, según la última valoración registrada; no se imputan diagnósticos faltantes. No son tasas poblacionales.',geoBody);
+ gEl('h4','Concentración por AGEB y periodo cartográfico',geoBody);
+ const wrap=gEl('div',null,geoBody);wrap.style.overflowX='auto';
+ const table=gEl('table',null,wrap);table.style.cssText='width:100%;border-collapse:collapse;font-size:13px';const head=table.createTHead().insertRow();
+ for(const x of ['CVEGEO','Periodo','Expedientes','Seguimiento','Valorados','DAG Z','DAG PBM'])gEl('th',x,head);
+ const body=table.createTBody();for(const a of d.agebs||[]){const tr=body.insertRow();for(const x of [a.cvegeo,a.periodo,a.registros,a.en_seguimiento,a.valorados,a.dag_pz,a.dag_pbm]){const td=tr.insertCell();td.textContent=String(x);td.style.cssText='padding:8px;border-bottom:1px solid #d1e4d7'}}
+ if(!(d.agebs||[]).length)gEl('p','No hay AGEB asignadas en esta selección. No equivale a ausencia de pacientes.',wrap);
+ drawGeo();
+}
+function drawGeo(){
+ if(!geoMap||!geoData||!geoAdmin())return;
+ if(geoLayer){geoMap.removeLayer(geoLayer);geoLayer=null}
+ if(!geoRows.length){if(geoStatus)geoStatus.textContent='Importa cartografía oficial GeoJSON de Sonora (WGS84/EPSG:4326) y especifica su periodo.';return}
+ const data=new Map((geoData.agebs||[]).filter(x=>x.periodo===geoPeriod).map(x=>[x.cvegeo,x]));
+ const color=n=>n>=10?'#8a3040':n>=5?'#bd5a39':n>=2?'#de9b3d':n===1?'#f2d276':'#cbd9d0';
+ let matched=new Set();
+ geoLayer=L.geoJSON({type:'FeatureCollection',features:geoRows},{style:f=>{const k=geoKey(f),x=data.get(k);if(x)matched.add(k);return{color:'#587065',weight:x?1.5:.6,fillColor:color(x?.registros||0),fillOpacity:x?.registros?.valueOf()?0.85:.2}},onEachFeature:(f,l)=>{const k=geoKey(f),x=data.get(k);const p=document.createElement('div');gEl('strong',k,p);gEl('p',x?x.registros+' expedientes · '+x.en_seguimiento+' en seguimiento':'Sin registro asociado para selección y periodo',p);l.bindPopup(p)}}).addTo(geoMap);
+ const b=geoLayer.getBounds();if(b.isValid())geoMap.fitBounds(b,{padding:[12,12],maxZoom:13});
+ geoStatus.textContent=geoRows.length+' polígonos locales · '+matched.size+' AGEB con registros vinculados de '+data.size+' del mismo periodo · '+(data.size-matched.size)+' sin coincidencia cartográfica. Gris: sin registro asociado, no ausencia de enfermedad.';
+}
+function isGeoFeature(f){if(!/^26(?:[0-9]{6}[0-9A]|[0-9]{10}[0-9A])$/.test(geoKey(f))||!['Polygon','MultiPolygon'].includes(f?.geometry?.type))return false;
+ const polys=f.geometry.type==='Polygon'?[f.geometry.coordinates]:f.geometry.coordinates;
+ return Array.isArray(polys)&&polys.length>0&&polys.every(p=>Array.isArray(p)&&p.length>0&&p.every(r=>Array.isArray(r)&&r.length>=4&&r.every(c=>Array.isArray(c)&&Number.isFinite(c[0])&&Number.isFinite(c[1])&&c[0]>=-116&&c[0]<=-107&&c[1]>=25&&c[1]<=33)))}
+async function loadGeo(){
+ const ticket=++geoTicket,uid=window.NFS_V1_BRIDGE?.getUser?.()?.id;
+ if(!geoAdmin()||!uid||!geoBody)return;
+ geoBody.textContent='Consultando panorama territorial autorizado…';geoData=null;if(geoLayer&&geoMap){geoMap.removeLayer(geoLayer);geoLayer=null}
+ try{const d=await rpc('nf_panorama_ageb',{p_distrito:geoDistrict});if(ticket!==geoTicket||!geoAdmin()||window.NFS_V1_BRIDGE?.getUser?.()?.id!==uid)return;geoData=d;renderGeo()}catch(e){if(ticket===geoTicket&&geoBody)geoBody.textContent='No se pudo consultar el panorama territorial: '+e.message}
+}
+function openGeo(host){
+ if(!geoAdmin()){notify('Disponible únicamente para administradores autorizados.',true);return}
+ if(geoPanel){gClean();return}
+ geoPanel=gEl('section',null,host);geoPanel.style.cssText='padding:16px;margin:12px 0;border:1px solid #b8d4c3;border-radius:12px;background:#f5faf6';gEl('h3','Panorama epidemiológico territorial · AGEB',geoPanel);gEl('p','Uso interno Estatal/Maestro. Sin datos nominales ni transmisión de ubicaciones a servicios cartográficos.',geoPanel);
+ const filter=gEl('select',null,geoPanel);for(let i=0;i<=6;i++){const o=gEl('option',i?'DS0'+i:'Todo Sonora',filter);o.value=String(i)}geoDistrict=null;filter.onchange=()=>{geoDistrict=Number(filter.value)||null;loadGeo()};geoPanel.append(button('Actualizar indicadores',loadGeo));
+ geoBody=gEl('div',null,geoPanel);
+ const box=gEl('div',null,geoPanel);box.style.cssText='margin-top:16px;border-top:1px solid #cbd9d0;padding-top:12px';gEl('h4','Cartografía privada (sin mapa base externo)',box);
+ for(const [t,url] of [['AGEB urbanas de Sonora · INEGI','https://gaia.inegi.org.mx/wscatgeo/v2/geo/agebu/26'],['AGEB rurales de Sonora · INEGI','https://gaia.inegi.org.mx/wscatgeo/v2/geo/agebr/26']]){const a=gEl('a',t,box);a.href=url;a.target='_blank';a.rel='noopener noreferrer';a.referrerPolicy='no-referrer';a.style.display='block'}
+ gEl('p','Descarga las capas públicas, guárdalas como GeoJSON y selecciónalas aquí. El archivo se procesa únicamente en este navegador. Verifica fuente, periodo y proyección.',box);
+ const label=gEl('label','Periodo de la cartografía (igual al registrado en el expediente)',box);const per=gEl('input',null,label);per.placeholder='AAAA o AAAA-MM';per.maxLength=10;
+ geoFiles=gEl('input',null,box);geoFiles.type='file';geoFiles.accept='.json,.geojson';geoFiles.multiple=true;
+ geoStatus=gEl('p','Sin cartografía importada.',box);geoStatus.setAttribute('role','status');
+ const mapNode=gEl('div',null,box);mapNode.style.cssText='height:380px;background:#f0f4ef;border-radius:10px';
+ if(window.L){geoMap=L.map(mapNode,{attributionControl:false}).setView([29.5,-110.5],6);setTimeout(()=>geoMap?.invalidateSize(),100)}else geoStatus.textContent='Biblioteca de mapas no disponible.';
+ gEl('small','Casos por AGEB: 1 amarillo · 2–4 ocre · 5–9 naranja · ≥10 rojo. Conteos, no tasas ni niveles de riesgo.',box);
+ const importButton=button('Cargar polígonos locales',async()=>{const owner=geoPanel;try{if(!/^[0-9]{4}(-[0-9]{2}(-[0-9]{2})?)?$/.test(per.value.trim()))throw Error('Especifica periodo cartográfico válido');const files=[...geoFiles.files];if(!files.length||files.reduce((n,f)=>n+f.size,0)>80e6)throw Error('Selecciona GeoJSON de hasta 80 MB en total');const all=[];for(const f of files){const j=JSON.parse(await f.text());if(j.type!=='FeatureCollection'||!Array.isArray(j.features)||!j.features.length||!j.features.every(isGeoFeature))throw Error('GeoJSON inválido: se requieren polígonos AGEB de Sonora en WGS84 y CVEGEO completa');all.push(...j.features)}if(owner!==geoPanel||!geoAdmin())return;geoRows=all;geoPeriod=per.value.trim();drawGeo()}catch(e){if(owner===geoPanel&&geoStatus)geoStatus.textContent=e.message}});box.insertBefore(importButton,mapNode);
+ loadGeo();
+}
+function initGeo(){const panel=document.querySelector('.nfs-map-panel');if(!panel)return;const b=button('Panorama territorial · AGEB',()=>openGeo(panel));panel.insertBefore(b,panel.querySelector('.nfs-map-frame'));window.addEventListener('nf:logout',gClean);const view=$('viewerSection');if(view)new MutationObserver(()=>{if(view.hidden)gClean()}).observe(view,{attributes:true,attributeFilter:['hidden']})}
+
+function init(){initNominal();initGeo();const body=$('recordsBody'),detail=$('detailContent');if(body)new MutationObserver(wirePending).observe(body,{childList:true});if(detail)new MutationObserver(wirePending).observe(detail,{childList:true});wirePending();const panel=document.querySelector('.nfs-map-panel');if(panel){const box=document.createElement('div');box.style.cssText='display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0;padding:12px;background:#edf5ee;border:1px solid #cce3d4;border-radius:12px';const btn=button('🔒 Mostrar folios privados',()=>toggle(btn));mapButton=btn;const msg=document.createElement('span');msg.id='nf-extra-message';msg.textContent='Capa exclusiva del visor autenticado; el mapa público no muestra folios.';box.append(btn,msg);panel.insertBefore(box,panel.querySelector('.nfs-map-frame'));const list=document.createElement('div');list.id='nf-private-list';list.hidden=true;list.style.cssText='margin:12px 0;padding:12px;border:1px solid #cce3d4;border-radius:12px;overflow-x:auto';panel.insertBefore(list,panel.querySelector('.nfs-map-frame'));panel.querySelector('iframe')?.addEventListener('load',()=>{if(active)send()})}}
 window.addEventListener('nf:logout',()=>{clearPrivate();notify('Capa privada borrada al cerrar sesión');});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
