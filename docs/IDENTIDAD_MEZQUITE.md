@@ -1,6 +1,6 @@
 # Identidad visual oficial · Mezquite 🌳
 
-**Proyecto:** Nutriendo Futuros Saludables, Sonora  
+**Proyecto:** Nutriendo Futuros, Sonora  
 **Adopción:** 3 de noviembre de 2026  
 **Concepto rector:** Cobijo, alimento y comunidad desde las raíces.
 
