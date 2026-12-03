@@ -46,17 +46,18 @@ async function toggle(btn){
  }catch(e){if(ticket===generation){clearPrivate();notify(e.message,true)}}finally{if(ticket===generation)btn.disabled=false}
 }
 
-let nominalSeq=0,nominalPanel=null;
+let nominalSeq=0,nominalPanel=null,nominalFolio=null;
 const adminNominal=()=>['admin_estatal','admin_maestro'].includes(window.NFS_V1_BRIDGE?.getRole?.()?.rol);
-function clearNominal(){nominalSeq++;if(nominalPanel){nominalPanel.replaceChildren();nominalPanel.hidden=true}}
+function clearNominal(){nominalSeq++;nominalFolio=null;if(nominalPanel){nominalPanel.replaceChildren();nominalPanel.hidden=true}}
+function syncNominalVisibility(){if(nominalPanel)nominalPanel.hidden=!nominalFolio||!adminNominal()||$('folioHeading')?.textContent?.trim()!==nominalFolio||$('folioDetail')?.hidden===true;}
 function nominalField(parent,label,val){const div=document.createElement('div');div.className='securityItem';const h=document.createElement('strong');h.textContent=label;const p=document.createElement('p');p.textContent=val==null||val===''?'No capturado':String(val);div.append(h,p);parent.append(div)}
 async function openNominal(folio){
  clearNominal();if(!adminNominal())return;
  const host=$('folioDetail');if(!host)return;
  if(!nominalPanel){nominalPanel=document.createElement('section');nominalPanel.id='nf-nominal-private';nominalPanel.style.cssText='margin:16px 0;padding:16px;border:1px solid #cce3d4;border-radius:12px;background:#f1f7f2';host.insertBefore(nominalPanel,$('detailContent'))}
- const ticket=nominalSeq,user=window.NFS_V1_BRIDGE?.getUser?.()?.id;
+ nominalFolio=folio;const ticket=nominalSeq,user=window.NFS_V1_BRIDGE?.getUser?.()?.id;
  const valid=()=>ticket===nominalSeq&&adminNominal()&&window.NFS_V1_BRIDGE?.getUser?.()?.id===user;
- nominalPanel.hidden=false;nominalPanel.textContent='Consultando expediente nominal autorizado…';
+ nominalPanel.textContent='Consultando expediente nominal autorizado…';syncNominalVisibility();
  try{
   const d=await rpc('nf_expediente_nominal',{p_folio:folio});if(!valid())return;
   nominalPanel.replaceChildren();
@@ -76,7 +77,7 @@ async function openNominal(folio){
   const result=document.createElement('p');result.setAttribute('role','status');
   const save=button('Registrar AGEB',async()=>{if(!valid())return;save.disabled=true;try{const q=await rpc('nf_asignar_ageb_residencial',{p_folio:folio,p_cvegeo:key.value,p_periodo:period.value,p_confirmacion:check.checked});if(!valid())return;ap.textContent=q.ageb+' · '+q.periodo+' · revisión manual declarada';result.textContent='Asignación registrada y auditada.';check.checked=false}catch(e){if(valid())result.textContent=e.message}finally{if(valid())save.disabled=false}});
   if(!d.direccion?.trim()||!d.municipio?.trim()||!d.localidad?.trim()){save.disabled=true;result.textContent='Completa domicilio, municipio y localidad antes de identificar la AGEB.'}
-  form.append(label1,label2,label3,save,result);nominalPanel.append(form);
+  form.append(label1,label2,label3,save,result);nominalPanel.append(form);syncNominalVisibility();
  }catch(e){if(valid())nominalPanel.textContent='No fue posible consultar el expediente nominal.'}
 }
 function wireFolioClicks(){
@@ -87,6 +88,7 @@ function wireFolioClicks(){
 }
 function initNominal(){
  const body=$('recordsBody');if(body){new MutationObserver(wireFolioClicks).observe(body,{childList:true});wireFolioClicks();body.addEventListener('click',ev=>{const b=ev.target.closest('button');const tr=b?.closest('tr');if(!tr||b!==tr.cells[6]?.querySelector('button'))return;const f=tr.cells[0]?.textContent?.trim();if(/^NF-DS[1-6]-[0-9]{8}$/.test(f))openNominal(f);});}
+ const heading=$('folioHeading'),host=$('folioDetail');if(heading)new MutationObserver(syncNominalVisibility).observe(heading,{childList:true,characterData:true,subtree:true});if(host)new MutationObserver(syncNominalVisibility).observe(host,{attributes:true,attributeFilter:['hidden']});
  $('closeDetail')?.addEventListener('click',clearNominal);
  const view=$('viewerSection');if(view)new MutationObserver(()=>{if(view.hidden)clearNominal()}).observe(view,{attributes:true,attributeFilter:['hidden']});
  window.addEventListener('nf:logout',clearNominal);
