@@ -120,10 +120,29 @@ async function openNominal(folio){
   localAgebWidget(form,key,period,check,valid);form.append(label1,label2,label3,save,result);nominalPanel.append(form);syncNominalVisibility();
  }catch(e){if(valid())nominalPanel.textContent='No fue posible consultar el expediente nominal.'}
 }
+let rowBajaDialog=null;
+function closeRowBaja(){if(rowBajaDialog){rowBajaDialog.remove();rowBajaDialog=null}}
+function openRowBaja(folio){
+ if(!adminNominal()||!/^NF-DS[1-6]-[0-9]{8}$/.test(folio))return;
+ closeRowBaja();const uid=window.NFS_V1_BRIDGE?.getUser?.()?.id;if(!uid)return;
+ const dlg=document.createElement('dialog');rowBajaDialog=dlg;dlg.style.cssText='width:min(500px,92vw);padding:24px;border:1px solid #a33238;border-radius:14px;box-shadow:0 12px 60px #0004';dlg.setAttribute('aria-label','Confirmar baja administrativa');
+ const title=document.createElement('h2');title.textContent='Dar de baja expediente';const note=document.createElement('p');note.textContent=folio+' · El expediente se retira del padrón operativo. La baja es reversible y auditada.';
+ const form=document.createElement('form');const label=document.createElement('label');label.textContent='Motivo obligatorio';const reason=document.createElement('select');reason.required=true;reason.style.cssText='display:block;width:100%;padding:10px;margin:8px 0 16px';
+ for(const v of ['','Duplicidad','Captura errónea','Registro de prueba','Registro improcedente']){const o=document.createElement('option');o.value=v;o.textContent=v||'Selecciona el motivo';reason.append(o)}label.append(reason);
+ const confirmLabel=document.createElement('label');confirmLabel.textContent='Escribe el folio exacto para confirmar';const input=document.createElement('input');input.required=true;input.autocomplete='off';input.spellcheck=false;input.placeholder=folio;input.style.cssText='display:block;width:100%;padding:10px;margin:8px 0 16px';confirmLabel.append(input);
+ const status=document.createElement('p');status.setAttribute('role','status');const cancel=button('Cancelar',closeRowBaja);const save=document.createElement('button');save.type='submit';save.textContent='Confirmar baja';save.className='btn';save.style.cssText='background:#a33238;color:white;margin-left:8px';
+ form.append(label,confirmLabel,status,cancel,save);dlg.append(title,note,form);document.body.append(dlg);
+ dlg.addEventListener('cancel',e=>{e.preventDefault();if(!save.disabled)closeRowBaja()});
+ const valid=()=>rowBajaDialog===dlg&&adminNominal()&&window.NFS_V1_BRIDGE?.getUser?.()?.id===uid&&!$('viewerSection')?.hidden;
+ form.addEventListener('submit',async e=>{e.preventDefault();if(!valid())return;if(input.value.trim()!==folio||!reason.value){status.textContent='Selecciona el motivo y confirma el folio exacto.';return}save.disabled=true;cancel.disabled=true;status.textContent='Registrando baja…';try{const result=await rpc('nf_baja_expediente',{p_folio:folio,p_motivo:reason.value,p_confirmacion:input.value.trim()});if(!valid())return;if(result?.estado!=='baja')throw Error('Respuesta no confirmada');closeRowBaja();$('closeDetail')?.click();clearNominal();clearPrivate();$('refreshList')?.click();if(geoPanel)loadGeo();const listStatus=$('nfListStatus');if(listStatus)listStatus.textContent='Baja administrativa registrada: '+folio;notify('Baja registrada: '+folio);if(window.NFS_V1_BRIDGE?.refreshKPIs)window.NFS_V1_BRIDGE.refreshKPIs()}catch(err){if(valid())status.textContent='No se realizó la baja: '+err.message}finally{if(valid()){save.disabled=false;cancel.disabled=false}}});
+ if(typeof dlg.showModal==='function')dlg.showModal();else dlg.setAttribute('open','');reason.focus();
+}
 function wireFolioClicks(){
  const body=$('recordsBody');if(!body)return;
- for(const tr of body.rows){const td=tr.cells?.[0];const folio=td?.textContent?.trim();if(!td||!/^NF-DS[1-6]-[0-9]{8}$/.test(folio)||td.querySelector('button'))continue;
-  const b=button(folio,()=>tr.cells[6]?.querySelector('button')?.click());b.style.cssText='color:inherit;text-decoration:underline;background:transparent;padding:4px;border:none;font-weight:700';td.replaceChildren(b);
+ for(const tr of body.rows){const td=tr.cells?.[0],action=tr.cells?.[6];const folio=td?.textContent?.trim();if(!td||!action||!/^NF-DS[1-6]-[0-9]{8}$/.test(folio))continue;
+  if(!td.querySelector('button')){const b=button(folio,()=>action.querySelector('button:not(.nf-row-baja)')?.click());b.style.cssText='color:inherit;text-decoration:underline;background:transparent;padding:4px;border:none;font-weight:700';td.replaceChildren(b)}
+  const prior=action.querySelector('.nf-row-baja');if(!adminNominal()){prior?.remove();continue}if(prior)continue;
+  const baja=button('Dar de baja',()=>openRowBaja(folio));baja.classList.add('nf-row-baja');baja.style.cssText='border:1px solid #a33238;color:#a33238;background:white;margin:4px;padding:6px 10px;font-weight:700;white-space:nowrap';action.append(baja);
  }
 }
 function initBajas(){
@@ -142,13 +161,14 @@ function initBajas(){
  new MutationObserver(sync).observe(view,{attributes:true,attributeFilter:['hidden']});new MutationObserver(sync).observe(body,{childList:true});window.addEventListener('nf:logout',clear);sync();
 }
 function initNominal(){
- const body=$('recordsBody');if(body){new MutationObserver(wireFolioClicks).observe(body,{childList:true});wireFolioClicks()}
+ const body=$('recordsBody');if(body){new MutationObserver(wireFolioClicks).observe(body,{childList:true,subtree:true});wireFolioClicks()}
  const heading=$('folioHeading'),host=$('folioDetail');
  const sync=()=>{const f=heading?.textContent?.trim();if(!adminNominal()||host?.hidden||!/^NF-DS[1-6]-[0-9]{8}$/.test(f||'')){if(nominalFolio)clearNominal();return}if(nominalFolio!==f)openNominal(f);else syncNominalVisibility()};
  if(heading)new MutationObserver(sync).observe(heading,{childList:true,characterData:true,subtree:true});if(host)new MutationObserver(sync).observe(host,{attributes:true,attributeFilter:['hidden']});
  $('closeDetail')?.addEventListener('click',clearNominal);
  const view=$('viewerSection');if(view)new MutationObserver(()=>{if(view.hidden){clearNominal();clearCorrection()}}).observe(view,{attributes:true,attributeFilter:['hidden']});
- window.addEventListener('nf:logout',clearNominal);
+ window.addEventListener('nf:logout',()=>{clearNominal();closeRowBaja();wireFolioClicks()});
+ if(view)new MutationObserver(()=>{if(view.hidden)closeRowBaja();else wireFolioClicks()}).observe(view,{attributes:true,attributeFilter:['hidden']});
  sync();
 }
 
