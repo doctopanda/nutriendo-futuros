@@ -610,7 +610,7 @@ window.NFS_V2={onPage,useLast,clearPrivate:()=>{patient=null;latest=null;items=[
     $('loginAction')?.addEventListener('click',()=>{document.body.classList.add('gated'); gate.style.display='flex';});
     $('logoutAction')?.addEventListener('click',()=>{document.body.dataset.role=''; gate.classList.remove('growing'); gate.classList.remove('error'); $('seedGatePassword').value=''; msg.textContent='La sesión se cerró. Ingresa de nuevo para continuar.'; document.body.classList.add('gated');});
   }
-  function showOrHideAdminPanels(){ const r=roleValue(); const canBit=['admin_estatal','admin_maestro'].includes(r); const isMaster=r==='admin_maestro'; const bit=$('bitacoraPanel'), black=$('blackboxPanel'), access=$('accessPanel'); if(bit) bit.hidden=!canBit; if(black) black.hidden=!isMaster; if(access) access.hidden=!['admin_estatal','admin_maestro','supervisor_distrital'].includes(r||''); setRoleTheme(); }
+  function showOrHideAdminPanels(){ const r=roleValue(); const canBit=['admin_estatal','admin_maestro'].includes(r); const isMaster=r==='admin_maestro'; const bit=$('bitacoraPanel'), black=$('blackboxPanel'), access=$('accessPanel'); if(bit) bit.hidden=!canBit; if(!canBit)clearBitacora(); if(black) black.hidden=!isMaster; if(access) access.hidden=!['admin_estatal','admin_maestro','supervisor_distrital'].includes(r||''); setRoleTheme(); }
   function td(tr,val){ const cell=document.createElement('td'); if(val instanceof Node) cell.append(val); else cell.textContent=val??''; tr.append(cell); return cell; }
   function refill(bodyId,rows,cols){ const tb=$(bodyId); tb.innerHTML=''; if(!rows||!rows.length){ const tr=document.createElement('tr'); const td0=document.createElement('td'); td0.colSpan=cols; td0.className='nfs4empty'; td0.textContent='Sin registros para mostrar.'; tr.append(td0); tb.append(tr); return;} rows.forEach(r=>tb.append(r)); }
   async function rpcMaybe(fn,args){ const client=accessApi(); if(!client) throw new Error('Cliente Supabase no disponible'); const res=await client.rpc(fn,args||{}); if(res.error) throw res.error; return res.data; }
@@ -908,7 +908,7 @@ async function open(folio,preferred=null){
  dlg.setAttribute('aria-label','Editor integral de expediente');document.body.append(dlg);dlg.addEventListener('cancel',e=>{e.preventDefault();close()});dlg.showModal();
  const heading=el('h2','Editar expediente · '+folio), status=el('p','Consultando información autorizada…');status.setAttribute('role','status');dlg.append(heading,button('Cerrar',close),status);
  try{
-  const data=await rpc('nf_obtener_editor',{p_folio:folio});if(!valid(ticket,uid,folio))return close();
+  const data=await rpc('nf_obtener_editor',{p_folio:folio});if(!valid(ticket,uid,folio)){if(seq===ticket)close();return}
   if(!data?.identidad)throw Error('No se encontró el expediente');
   const picker=el('select'), fieldset=el('div'), note=el('p');picker.setAttribute('aria-label','Sección a corregir');
   const opt=el('option','Identificación y contexto');opt.value='identity';picker.append(opt);
@@ -934,20 +934,20 @@ async function open(folio,preferred=null){
    const why=el('textarea');why.required=true;why.minLength=8;why.maxLength=250;why.rows=2;why.placeholder='Motivo de la rectificación (mínimo 8 caracteres)';why.style.width='100%';const whyLabel=el('label','Motivo obligatorio');whyLabel.append(why);form.append(whyLabel);
    const save=el('button','Guardar cambios auditados');save.type='submit';save.className='btn';form.append(save);fieldset.append(form);
    form.addEventListener('submit',async e=>{
-    e.preventDefault();if(!valid(ticket,uid,folio))return close();const changes={};for(const {k,input,old,type} of controls){if(input.value===old)continue;changes[k]=input.value===''?null:type==='number'?Number(input.value):input.value}
+    e.preventDefault();if(!valid(ticket,uid,folio)){if(seq===ticket)close();return}const changes={};for(const {k,input,old,type} of controls){if(input.value===old)continue;changes[k]=input.value===''?null:type==='number'?Number(input.value):input.value}
     if(!Object.keys(changes).length){status.textContent='No hay cambios.';return}
     if(!window.confirm('¿Confirmas la corrección de '+Object.keys(changes).length+' campo(s) del folio '+folio+'?'))return;
     save.disabled=true;picker.disabled=true;status.textContent='Guardando en servidor…';
-    try{const result=await rpc('nf_guardar_editor',{p_folio:folio,p_consulta:isId?null:visit.numero_consulta,p_cambios:changes,p_motivo:why.value.trim(),p_version:version});if(!valid(ticket,uid,folio))return close();
+    try{const result=await rpc('nf_guardar_editor',{p_folio:folio,p_consulta:isId?null:visit.numero_consulta,p_cambios:changes,p_motivo:why.value.trim(),p_version:version});if(!valid(ticket,uid,folio)){if(seq===ticket)close();return}
      const msg=result?.requiere_reclasificacion?'Cambios guardados. Clasificación nutricional pendiente de revalidar.':'Cambios guardados y auditados.';
-     status.textContent=msg;const section=picker.value;const fresh=await rpc('nf_obtener_editor',{p_folio:folio});if(!valid(ticket,uid,folio))return close();
+     status.textContent=msg;const section=picker.value;let fresh;try{fresh=await rpc('nf_obtener_editor',{p_folio:folio})}catch(e){if(valid(ticket,uid,folio)){status.textContent=msg+' No fue posible recargar: cierra y abre el editor.';fieldset.replaceChildren();picker.disabled=true}return}if(!valid(ticket,uid,folio)){if(seq===ticket)close();return}
      Object.assign(data,fresh);picker.value=section;render();status.textContent=msg;bridge()?.refreshKPIs?.();
     }catch(err){if(valid(ticket,uid,folio))status.textContent='No se guardó: '+err.message}
     finally{if(valid(ticket,uid,folio)){save.disabled=false;picker.disabled=false}}
    });
   }
   picker.addEventListener('change',render);render();
- }catch(e){if(valid(ticket,uid,folio))status.textContent='No fue posible abrir el editor: '+e.message;else close()}
+ }catch(e){if(valid(ticket,uid,folio))status.textContent='No fue posible abrir el editor: '+e.message;else if(seq===ticket)close()}
 }
 function init(){
  const detail=$('folioDetail'),heading=$('folioHeading'),viewer=$('viewerSection');if(!detail||!heading||!viewer)return;
