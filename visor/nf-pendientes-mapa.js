@@ -69,6 +69,33 @@ async function openNominal(folio){
   const grid=document.createElement('div');grid.className='securityList';
   for(const [label,k] of [['Nombre','nombre'],['CURP','curp'],['Fecha de nacimiento','fecha_nacimiento'],['Sexo','sexo'],['Cuidador','cuidador'],['Domicilio','direccion'],['Teléfono','telefono'],['Municipio','municipio'],['Localidad','localidad'],['CLUES','clues']])nominalField(grid,label,d[k]);
   nominalPanel.append(grid);
+  const editBox=document.createElement('section');editBox.style.cssText='margin:16px 0;padding:12px;border:1px solid #b5cdbd;border-radius:10px;background:white';
+  const editTitle=document.createElement('h3');editTitle.textContent='Rectificar expediente';editBox.append(editTitle);
+  const editToggle=button('✎ Editar identidad y contacto',()=>{editForm.hidden=!editForm.hidden;editToggle.textContent=editForm.hidden?'✎ Editar identidad y contacto':'Cancelar edición';if(editForm.hidden){for(const [k,input] of fields)input.value=d[k]??'';reason.value='';editStatus.textContent='';}});
+  const editForm=document.createElement('form');editForm.hidden=true;editForm.style.cssText='margin-top:12px';
+  const editNote=document.createElement('p');editNote.textContent='Solo administradores autorizados. Se conserva el folio y se registra el motivo en auditoría. No modifica valoraciones clínicas.';editForm.append(editNote);
+  const fields=new Map(), editGrid=document.createElement('div');editGrid.className='securityList';
+  for(const [label,k,type,max] of [['Nombre','nombre','text',160],['Fecha de nacimiento','fecha_nacimiento','date',0],['Sexo','sexo','select',0],['CURP','curp','text',18],['Cuidador','cuidador','text',250],['Domicilio','direccion','text',250],['Teléfono','telefono','tel',40]]){
+   const l=document.createElement('label');l.textContent=label;
+   const input=document.createElement(type==='select'?'select':'input');
+   if(type==='select'){for(const [value,txt] of [['','Selecciona'],['F','Femenino'],['M','Masculino']]){const o=document.createElement('option');o.value=value;o.textContent=txt;input.append(o)}}else{input.type=type;if(max)input.maxLength=max;if(type==='date')input.max=new Date().toISOString().slice(0,10)}
+   input.value=d[k]??'';input.autocomplete='off';if(['nombre','fecha_nacimiento','sexo'].includes(k))input.required=true;input.style.cssText='display:block;width:100%;box-sizing:border-box;padding:8px;margin-top:4px';l.append(input);editGrid.append(l);fields.set(k,input);
+  }
+  editForm.append(editGrid);
+  const reasonLabel=document.createElement('label');reasonLabel.textContent='Motivo obligatorio';const reason=document.createElement('select');reason.required=true;
+  for(const v of ['','Error de transcripción','Rectificación de identidad','Actualización de contacto']){const o=document.createElement('option');o.value=v;o.textContent=v||'Selecciona un motivo';reason.append(o)}reasonLabel.append(reason);editForm.append(reasonLabel);
+  const editStatus=document.createElement('p');editStatus.setAttribute('role','status');const editSave=document.createElement('button');editSave.type='submit';editSave.textContent='Guardar rectificación';editForm.append(editSave,editStatus);editBox.append(editToggle,editForm);nominalPanel.append(editBox);
+  editForm.addEventListener('submit',async ev=>{ev.preventDefault();if(!valid()||$('folioHeading')?.textContent?.trim()!==folio||$('folioDetail')?.hidden)return;
+   const changes={};for(const [k,input] of fields){let v=input.value.trim();if(k==='curp')v=v.toUpperCase();if(v!==String(d[k]??''))changes[k]=v}
+   if(!Object.keys(changes).length){editStatus.textContent='No hay cambios para guardar.';return}
+   if(!reason.value){editStatus.textContent='Selecciona un motivo.';return}
+   if(changes.curp&&!/^[A-Z0-9]{18}$/.test(changes.curp)){editStatus.textContent='La CURP debe tener 18 caracteres.';return}
+   if(!window.confirm('¿Guardar la rectificación del folio '+folio+'?'))return;
+   editSave.disabled=true;editToggle.disabled=true;editStatus.textContent='Guardando…';
+   try{await rpc('nf_editar_paciente',{p_folio:folio,p_cambios:changes,p_motivo:reason.value});if(!valid())return;await openNominal(folio);notify('Rectificación guardada y auditada.');}
+   catch(e){if(valid())editStatus.textContent='No guardado: '+e.message}
+   finally{if(valid()){editSave.disabled=false;editToggle.disabled=false}}
+  });
   const ah=document.createElement('h3');ah.textContent='AGEB de residencia';nominalPanel.append(ah);
   const ap=document.createElement('p');ap.textContent=d.ageb?d.ageb+' · '+d.ageb_periodo+' · revisión manual declarada':'Pendiente de identificación cartográfica';nominalPanel.append(ap);
   const hint=document.createElement('p');hint.textContent='Consulta la cartografía oficial desde el enlace y registra la clave completa (urbana 13 caracteres, rural 9). No se transmite el domicilio ni el folio al sitio externo.';nominalPanel.append(hint);
@@ -90,11 +117,14 @@ function wireFolioClicks(){
  }
 }
 function initNominal(){
- const body=$('recordsBody');if(body){new MutationObserver(wireFolioClicks).observe(body,{childList:true});wireFolioClicks();body.addEventListener('click',ev=>{const b=ev.target.closest('button');const tr=b?.closest('tr');if(!tr||b!==tr.cells[6]?.querySelector('button'))return;const f=tr.cells[0]?.textContent?.trim();if(/^NF-DS[1-6]-[0-9]{8}$/.test(f))openNominal(f);});}
- const heading=$('folioHeading'),host=$('folioDetail');if(heading)new MutationObserver(syncNominalVisibility).observe(heading,{childList:true,characterData:true,subtree:true});if(host)new MutationObserver(syncNominalVisibility).observe(host,{attributes:true,attributeFilter:['hidden']});
+ const body=$('recordsBody');if(body){new MutationObserver(wireFolioClicks).observe(body,{childList:true});wireFolioClicks()}
+ const heading=$('folioHeading'),host=$('folioDetail');
+ const sync=()=>{const f=heading?.textContent?.trim();if(!adminNominal()||host?.hidden||!/^NF-DS[1-6]-[0-9]{8}$/.test(f||'')){if(nominalFolio)clearNominal();return}if(nominalFolio!==f)openNominal(f);else syncNominalVisibility()};
+ if(heading)new MutationObserver(sync).observe(heading,{childList:true,characterData:true,subtree:true});if(host)new MutationObserver(sync).observe(host,{attributes:true,attributeFilter:['hidden']});
  $('closeDetail')?.addEventListener('click',clearNominal);
  const view=$('viewerSection');if(view)new MutationObserver(()=>{if(view.hidden){clearNominal();clearCorrection()}}).observe(view,{attributes:true,attributeFilter:['hidden']});
  window.addEventListener('nf:logout',clearNominal);
+ sync();
 }
 
 
