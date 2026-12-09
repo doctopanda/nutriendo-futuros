@@ -281,3 +281,5 @@ function init(){const brand=document.querySelector('.seed-brand h2');if(brand&&b
 window.addEventListener('nf:logout',()=>{clearPrivate();notify('Capa privada borrada al cerrar sesión');});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
+/* Módulo territorial: reutiliza la sesión privada del visor. */
+(()=>{const s=document.createElement('script');s.src=new URL('nf-operativo-territorial.js?v=20261209-1',document.currentScript?.src||location.href).href;s.defer=true;document.head.append(s)})();
