@@ -282,4 +282,4 @@ window.addEventListener('nf:logout',()=>{clearPrivate();notify('Capa privada bor
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
 /* Módulo territorial: reutiliza la sesión privada del visor. */
-(()=>{const s=document.createElement('script');s.src=new URL('nf-operativo-territorial.js?v=20261209-1',document.currentScript?.src||location.href).href;s.defer=true;document.head.append(s)})();
+(()=>{const s=document.createElement('script');s.src=new URL('nf-operativo-territorial.js?v=20261210-2',document.currentScript?.src||location.href).href;s.defer=true;document.head.append(s)})();
