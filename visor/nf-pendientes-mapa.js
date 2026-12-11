@@ -286,3 +286,6 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 
 /* Capacitación nominal en alta y edición de folio. */
 (()=>{const s=document.createElement('script');s.src=new URL('nf-capacitacion-paciente.js?v=20261211-1',document.currentScript?.src||location.href).href;s.defer=true;document.head.append(s)})();
+
+/* Asistente de domicilios en el formulario nominal. */
+(()=>{const s=document.createElement('script');s.src=new URL('nf-geo-captura.js?v=20261211-1',document.currentScript?.src||location.href).href;s.defer=true;document.head.append(s)})();
