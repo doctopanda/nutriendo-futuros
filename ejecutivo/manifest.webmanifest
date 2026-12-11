@@ -1,0 +1,18 @@
+{
+  "id": "./",
+  "name": "Nutriendo Futuros · Ejecutivo",
+  "short_name": "NF Ejecutivo",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#eff5ef",
+  "theme_color": "#123e33",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "192x192 512x512 any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
