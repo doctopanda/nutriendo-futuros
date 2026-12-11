@@ -283,3 +283,6 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 })();
 /* Módulo territorial: reutiliza la sesión privada del visor. */
 (()=>{const s=document.createElement('script');s.src=new URL('nf-operativo-territorial.js?v=20261210-3',document.currentScript?.src||location.href).href;s.defer=true;document.head.append(s)})();
+
+/* Capacitación nominal en alta y edición de folio. */
+(()=>{const s=document.createElement('script');s.src=new URL('nf-capacitacion-paciente.js?v=20261211-1',document.currentScript?.src||location.href).href;s.defer=true;document.head.append(s)})();
