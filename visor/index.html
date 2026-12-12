@@ -959,4 +959,30 @@ function init(){
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();
 </script>
+<script>
+(function(){
+const bridge=()=>window.NFS_V1_BRIDGE;
+function sync(){
+ const role=bridge()?.getRole?.()?.rol;
+ let panel=document.getElementById('nfInstitutionalReview');
+ if(!role){if(panel)panel.remove();return;}
+ if(!panel){
+ panel=document.createElement('section');panel.id='nfInstitutionalReview';panel.className='panel';panel.style.margin='16px 0';
+ document.getElementById('homeSection').prepend(panel);
+ }
+ if(panel.dataset.role===role)return;
+ panel.dataset.role=role;
+ const master=role==='admin_maestro';
+ const title=master?'Carátulas institucionales · revisión interna':role==='admin_estatal'?'Carátula estatal': 'Carátula distrital';
+ panel.replaceChildren();
+ const h=document.createElement('h2');h.textContent=title;panel.append(h);
+ const p=document.createElement('p');p.textContent=master?'Acceso maestro verificado. Revisa las cuatro propuestas con datos ficticios sin cambiar de sesión.':'Tu acceso operativo corresponde al perfil institucional asignado.';panel.append(p);
+ if(master){
+ const b=document.createElement('button');b.type='button';b.className='btn secondary';b.textContent='Abrir revisión de carátulas';
+ b.onclick=()=>{let f=panel.querySelector('iframe');if(f){f.remove();b.textContent='Abrir revisión de carátulas';return;}f=document.createElement('iframe');f.src='../caratulas/';f.title='Carátulas de revisión interna con datos simulados';f.style.cssText='width:100%;height:850px;border:1px solid #dce8df;border-radius:14px;margin-top:14px';panel.append(f);b.textContent='Cerrar revisión de carátulas';};panel.append(b);
+ }
+}
+const observer=new MutationObserver(sync);observer.observe(document.body,{attributes:true,attributeFilter:['class','data-role']});window.addEventListener('nf:logout',()=>document.getElementById('nfInstitutionalReview')?.remove());sync();
+})();
+</script>
 </body></html>
