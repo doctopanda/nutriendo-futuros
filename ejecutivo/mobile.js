@@ -13,13 +13,13 @@ const fmt=n=>n==null?'N/D':Number(n).toLocaleString('es-MX');
 const table=(headers,rows)=>{const w=el('div',null,'scroll'),t=el('table'),h=el('tr');headers.forEach(x=>h.append(el('th',x)));t.append(h);for(const r of rows){const tr=el('tr');for(const v of r){const td=el('td');if(v instanceof Node)td.append(v);else td.textContent=v??'N/D';tr.append(td)}t.append(tr)}w.append(t);return w};
 const cards=(p,items)=>{const g=el('div',null,'cards');for(const [l,v] of items){const a=el('article');a.append(el('small',l),el('h2',String(v??'N/D')));g.append(a)}p.append(g)};
 const bars=(p,title,rows)=>{p.append(el('h3',title));const max=Math.max(1,...rows.map(x=>x[1]||0));for(const [n,v] of rows){const r=el('div',null,'bar'),l=el('span',n),track=el('div',null,'track'),f=el('div',null,'fill');l.style.minWidth='100px';f.style.width=(100*(v||0)/max)+'%';track.append(f);r.append(l,track,el('strong',fmt(v)));p.append(r)}};
-let profile=null,catalog=[],view=null,nav=null,status=null,epoch=0;
+let profile=null,catalog=[],view=null,nav=null,status=null,epoch=0,refreshCleanup=()=>{};
 const active=(t,node)=>t===epoch&&profile&&node.isConnected;
 function say(s){if(status?.isConnected)status.textContent=s}
 function error(e){say(e.message||String(e))}
 function loading(p){p.replaceChildren(el('p','Consultando…','muted'))}
-function login(){epoch++;profile=null;catalog=[];app.replaceChildren();const p=el('section',null,'login');p.append(el('h2','Acceso institucional'),el('p','Usa tu cuenta individual autorizada. No compartas contraseñas.'));const email=label(p,'Correo institucional',input('email')),password=label(p,'Contraseña',input('password'));email.autocomplete='username';password.autocomplete='current-password';const msg=el('p');msg.setAttribute('role','status');const form=el('form');form.append(p);const b=el('button','Iniciar sesión');b.type='submit';p.append(b,msg);app.append(form);form.onsubmit=async e=>{e.preventDefault();const t=epoch;b.disabled=true;try{if(!api)throw Error('No se pudo cargar el cliente de autenticación');const r=await api.auth.signInWithPassword({email:email.value,password:password.value});password.value='';if(r.error)throw r.error;const pp=await rpc('nf_portal_perfil');if(!['admin_ejecutivo','admin_maestro','admin_estatal'].includes(pp.rol))throw Error('Esta aplicación es exclusiva de consulta ejecutiva');const cc=await rpc('nf_portal_catalogo');if(t!==epoch)return;profile=pp;catalog=cc;shell()}catch(err){try{await api?.auth.signOut()}catch(_){}if(t===epoch)msg.textContent='Acceso no disponible: '+err.message}finally{b.disabled=false}}}
-function shell(){epoch++;app.replaceChildren();const h=el('section',null,'sessionbar');const info=el('div');info.append(el('strong','Panorama ejecutivo'),el('p','Consulta estatal · Seguimiento DIF','muted'));h.append(info,btn('Salir',async()=>{epoch++;profile=null;app.replaceChildren();try{await api.auth.signOut()}finally{login()}}));app.append(h);status=el('p');status.id='status';status.setAttribute('role','status');app.append(status);view=el('div');app.append(view);executive()}
+function login(){refreshCleanup();refreshCleanup=()=>{};epoch++;profile=null;catalog=[];app.replaceChildren();const p=el('section',null,'login');p.append(el('h2','Acceso institucional'),el('p','Usa tu cuenta individual autorizada. No compartas contraseñas.'));const email=label(p,'Correo institucional',input('email')),password=label(p,'Contraseña',input('password'));email.autocomplete='username';password.autocomplete='current-password';const msg=el('p');msg.setAttribute('role','status');const form=el('form');form.append(p);const b=el('button','Iniciar sesión');b.type='submit';p.append(b,msg);app.append(form);form.onsubmit=async e=>{e.preventDefault();const t=epoch;b.disabled=true;try{if(!api)throw Error('No se pudo cargar el cliente de autenticación');const r=await api.auth.signInWithPassword({email:email.value,password:password.value});password.value='';if(r.error)throw r.error;const pp=await rpc('nf_portal_perfil');if(!['admin_ejecutivo','admin_maestro','admin_estatal'].includes(pp.rol))throw Error('Esta aplicación es exclusiva de consulta ejecutiva');const cc=await rpc('nf_portal_catalogo');if(t!==epoch)return;profile=pp;catalog=cc;shell()}catch(err){try{await api?.auth.signOut()}catch(_){}if(t===epoch)msg.textContent='Acceso no disponible: '+err.message}finally{b.disabled=false}}}
+function shell(){refreshCleanup();refreshCleanup=()=>{};epoch++;app.replaceChildren();const h=el('section',null,'sessionbar');const info=el('div');info.append(el('strong','Panorama ejecutivo'),el('p','Consulta estatal · Seguimiento DIF','muted'));h.append(info,btn('Salir',async()=>{refreshCleanup();refreshCleanup=()=>{};epoch++;profile=null;app.replaceChildren();try{await api.auth.signOut()}finally{login()}}));app.append(h);status=el('p');status.id='status';status.setAttribute('role','status');app.append(status);view=el('div');app.append(view);executive()}
 
 const arr=x=>Array.isArray(x)?x:[];
 const human=x=>x==null?'N/D':String(x).replaceAll('_',' ');
@@ -51,25 +51,51 @@ visual(g,'Promoción de la salud','Habitantes sensibilizados',districtRows.map(x
 visual(g,'Vinculación DIF','Viviendas, no tutores ni familias',r.length?[['Referidas',sum(r,'dif_referidas'),'#EC889B'],['Con apoyo reportado',sum(r,'dif_apoyo'),'#409993']]:[],['Distrito','Municipio','Referidas','Con apoyo'],r.map(x=>[districtName(x.distrito_id),x.municipio,x.dif_referidas,x.dif_apoyo]));p.append(g)}
 
 function summary(p,metrics){const rows=metrics.map(([name,value,headers,detail,explain])=>{const d=el('details');d.append(el('summary',name));if(explain)d.append(el('p',explain,'muted'));if(detail?.length)d.append(table(headers,detail));else d.append(el('p','Sin filas de origen disponibles para este indicador.','muted'));return [d,String(value??'N/D')]});fold(p,'Todos los indicadores y sus tablas de origen',table(['Indicador · tocar para ver origen','Valor'],rows))}
-function executive(){const p=el('section');p.className='filterbox';p.append(el('h2','Tablero de bolsillo v3.1'),el('p','Panorama visual · toca una gráfica para consultar sus datos'));const g=el('div',null,'grid'),cut=label(g,'Corte',input('date',date())),district=label(g,'Distrito',sel(ds.map((n,i)=>[i,n]))),municipality=label(g,'Municipio',sel([]));cut.max=date();const refreshM=()=>{municipality.replaceChildren(...Array.from(sel([['','Todos los municipios'],...catalog.filter(m=>district.value==='0'||m.distrito_id===Number(district.value)).map(m=>[m.municipio,m.municipio])]).options))};refreshM();district.onchange=()=>{refreshM();load()};municipality.onchange=load;cut.onchange=load;p.append(g,btn('Actualizar datos',load));view.append(p);const result=el('div');view.append(result);let version=0;
-async function load(){const t=epoch,v=++version,params={p_corte:cut.value,p_distrito:Number(district.value)||null,p_municipio:municipality.value||null};loading(result);
-if(!/^\d{4}-\d{2}-\d{2}$/.test(params.p_corte||'')){result.replaceChildren(el('p','Selecciona una fecha de corte válida.','warning'));return}
-result.replaceChildren(el('p','Corte '+params.p_corte+' · '+(params.p_municipio||districtName(params.p_distrito||0)),'muted'));
-const slots={};for(const [k,n] of [['hist','Excel e informes distritales'],['campo','Eventos comunitarios'],['detail','Vigilancia nutricional'],['dif','Seguimiento DIF']]){const x=el('div');x.append(el('p','Consultando '+n+'…','muted'));result.append(x);slots[k]=x}
-const valid=()=>active(t,result)&&v===version;
-const get=(name)=>Promise.race([rpc(name,params),new Promise((_,reject)=>setTimeout(()=>reject(Error('La consulta tardó demasiado. Pulsa Actualizar datos.')),20000))]);
-const safe=(slot,fn)=>{if(!valid())return;slot.replaceChildren();try{fn(slot)}catch(e){slot.append(el('p','Error de presentación: '+e.message,'warning'))}};
-const warn=(slot,e)=>safe(slot,p=>p.append(el('p','Consulta no disponible: '+e.message,'warning')));
-const extra=get('nf_ejecutivo_complementos').catch(()=>null);
-const detail=get('nf_ejecutivo_tablas');
-const req=get('nf_ejecutivo_dif_solicitudes').catch(()=>[]);
-const hist=get('nf_portal_ejecutivo').then(j=>{safe(slots.hist,p=>historical(p,j,null));extra.then(x=>{if(x)safe(slots.hist,p=>historical(p,j,x))})},e=>warn(slots.hist,e));
-const fieldJob=get('nf_portal_ejecutivo_campo').then(j=>{safe(slots.campo,p=>field(p,j,null));detail.then(d=>safe(slots.campo,p=>field(p,j,d)),()=>{})},e=>warn(slots.campo,e));
-const clinicalJob=detail.then(d=>{safe(slots.detail,p=>clinical(p,d,null));extra.then(x=>{if(x)safe(slots.detail,p=>clinical(p,d,x))});safe(slots.dif,p=>dif(p,d,[],params,load,t,v,()=>version));req.then(x=>safe(slots.dif,p=>dif(p,d,x,params,load,t,v,()=>version)))},e=>{warn(slots.detail,e);warn(slots.dif,e)});
-await Promise.allSettled([hist,fieldJob,clinicalJob]);
-if(valid())result.append(el('p','Folios ejecutivos seudonimizados. No sumar fuentes independientes ni acumulados.','warning'))}
-
-load()}
+function executive(){
+const p=el('section');p.className='filterbox';p.append(el('h2','Tablero de bolsillo v3.2'),el('p','Panorama visual · datos actualizados desde las plataformas operativas'));
+const g=el('div',null,'grid'),cut=label(g,'Corte',input('date',date())),district=label(g,'Distrito',sel(ds.map((n,i)=>[i,n]))),municipality=label(g,'Municipio',sel([]));cut.max=date();
+const refreshM=()=>{municipality.replaceChildren(...Array.from(sel([['','Todos los municipios'],...catalog.filter(m=>district.value==='0'||m.distrito_id===Number(district.value)).map(m=>[m.municipio,m.municipio])]).options))};refreshM();
+const result=el('div'),stamp=el('p','Esperando consulta…','muted');stamp.setAttribute('role','status');
+const refresh=btn('Actualizar datos',()=>load(true));p.append(g,refresh,stamp,el('small','Actualización automática cada 60 segundos con la pantalla visible. Los cortes históricos permanecen separados.'));view.append(p,result);
+let version=0,ticket=0,currentKey='',slots={},cached={},inflight=false,lastDay=date(),followToday=true,lastAttempt=0,lastSuccess=null;
+const keys=[['hist','Excel e informes distritales'],['campo','Eventos comunitarios'],['detail','Vigilancia nutricional'],['dif','Seguimiento DIF']];
+function reset(params){version++;cached={};lastSuccess=null;result.replaceChildren(el('p','Corte '+params.p_corte+' · '+(params.p_municipio||districtName(params.p_distrito||0)),'muted'));slots={};for(const [k,n] of keys){const x=el('div');x.append(el('p','Consultando '+n+'…','muted'));result.append(x);slots[k]=x}result.append(el('p','Folios ejecutivos seudonimizados. No sumar fuentes independientes ni acumulados.','warning'))}
+district.onchange=()=>{refreshM();load(true)};municipality.onchange=()=>load(true);cut.onchange=()=>{followToday=cut.value===date();load(true)};
+async function load(manual=false){
+ if(!profile||!p.isConnected)return;
+ const today=date();cut.max=today;if(followToday&&lastDay!==today)cut.value=today;lastDay=today;
+ const params={p_corte:cut.value,p_distrito:Number(district.value)||null,p_municipio:municipality.value||null}, key=JSON.stringify(params);
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(params.p_corte||'')||params.p_corte>today){ticket++;inflight=false;currentKey='';version++;stamp.textContent='Selecciona una fecha de corte válida.';result.replaceChildren();return}
+ if(inflight&&key===currentKey)return;
+ if(key!==currentKey){currentKey=key;reset(params)}
+ const t=epoch,v=version,request=++ticket;inflight=true;lastAttempt=Date.now();refresh.disabled=true;stamp.textContent=lastSuccess?'Consultando actualizaciones… Última consulta completa: '+lastSuccess:'Consultando Supabase…';
+ const valid=()=>active(t,result)&&v===version&&request===ticket;
+ const get=async(name)=>{let timer;try{return await Promise.race([rpc(name,params),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('La consulta tardó demasiado')),20000)})])}finally{clearTimeout(timer)}};
+ const names=['nf_portal_ejecutivo','nf_portal_ejecutivo_campo','nf_ejecutivo_tablas','nf_ejecutivo_complementos','nf_ejecutivo_dif_solicitudes'];
+ try{
+ const responses=await Promise.allSettled(names.map(get));if(!valid())return;
+ const [hist,fieldData,detail,extra,req]=responses;let failures=0;
+ function render(k,payload,fn,problem){
+ const slot=slots[k];slot.querySelector(':scope > .nf-refresh-warning')?.remove();
+ if(problem){failures++;const msg=el('p',(cached[k]?'Datos anteriores: ':'Sin datos verificados: ')+problem,'warning nf-refresh-warning');slot.prepend(msg);return}
+ const sig=JSON.stringify(payload);if(cached[k]===sig)return;
+ const temp=el('div');try{fn(temp);slot.replaceChildren(...temp.childNodes);cached[k]=sig}catch(e){failures++;slot.prepend(el('p','Error de presentación: '+e.message,'warning nf-refresh-warning'))}}
+ const msg=x=>x.status==='rejected'?(x.reason?.message||'Consulta fallida'):null;
+ const optionalFailure=msg(extra);const relatedFailure=msg(detail);const requestFailure=msg(req);
+ render('hist',[hist.value,extra.value],p=>historical(p,hist.value,extra.value??null),msg(hist));
+ render('campo',[fieldData.value,detail.value],p=>field(p,fieldData.value,detail.value??null),msg(fieldData));
+ render('detail',[detail.value,extra.value],p=>clinical(p,detail.value,extra.value??null),relatedFailure);
+ render('dif',[detail.value,req.value],p=>dif(p,detail.value,req.value??[],params,()=>load(true),t,v,()=>version),relatedFailure||requestFailure);
+ if(optionalFailure){failures++;stamp.textContent='Complementos no confirmados: '+optionalFailure;}
+ const now=new Date().toLocaleString('es-MX',{timeZone:'America/Hermosillo'});
+ if(!failures){lastSuccess=now;stamp.textContent='Datos consultados: '+now+' (Sonora).'}else stamp.textContent='Actualización parcial '+now+'. '+failures+' sección(es) sin confirmar. '+(lastSuccess?'Última consulta completa: '+lastSuccess:'Reintenta con Actualizar datos.');
+ }finally{if(valid()){inflight=false;refresh.disabled=false}}
+}
+const auto=()=>{if(document.visibilityState==='visible'&&!inflight&&Date.now()-lastAttempt>=55000)load()};
+const resume=()=>{if(document.visibilityState==='visible'&&!inflight&&(Date.now()-lastAttempt>=5000||date()!==lastDay))load()};
+const timer=setInterval(auto,60000);document.addEventListener('visibilitychange',resume);window.addEventListener('focus',resume);window.addEventListener('online',resume);window.addEventListener('pageshow',resume);
+refreshCleanup=()=>{clearInterval(timer);document.removeEventListener('visibilitychange',resume);window.removeEventListener('focus',resume);window.removeEventListener('online',resume);window.removeEventListener('pageshow',resume);ticket++;version++;inflight=false};
+load(true)}
 function historical(parent,j,extra){const p=section(parent,'01 · Concentrado operativo','Último corte por municipio dentro del año. No sumar con el informe DS06 ni eventos detallados.');const all=arr(j.historico),r=all.filter(x=>x.fecha_corte),keys=[['programadas','Colonias programadas'],['intervenidas','Colonias intervenidas'],['visitadas','Viviendas visitadas'],['abiertas','Viviendas abiertas'],['sensibilizados','Habitantes sensibilizados'],['ninos_tamizados','Niños tamizados'],['ninas_tamizadas','Niñas tamizadas'],['ninos_dai','Niños DAI'],['ninas_dai','Niñas DAI'],['dif_referidas','Viviendas referidas DIF'],['dif_apoyo','Viviendas con apoyo DIF']];
 overviewHistorical(p,j);const full=el('div');full.append(table(['Municipio','Programadas','Intervenidas','Visitadas','Abiertas','DIF referidas','Apoyo DIF','Sensibilizados','Niños tamizados','Niñas tamizadas','Niños DAI','Niñas DAI'],[...r.map(x=>[x.municipio,...['programadas','intervenidas','visitadas','abiertas','dif_referidas','dif_apoyo','sensibilizados','ninos_tamizados','ninas_tamizadas','ninos_dai','ninas_dai'].map(k=>fmt(x[k]))]),...(r.length?[['TOTAL',...['programadas','intervenidas','visitadas','abiertas','dif_referidas','dif_apoyo','sensibilizados','ninos_tamizados','ninas_tamizadas','ninos_dai','ninas_dai'].map(k=>fmt(sum(r,k)))]]:[])]));fold(p,'Ver concentrado institucional completo',full);if(!r.length)p.append(el('p','Sin reporte en el filtro seleccionado.','warning'));
 const hh=['Distrito','Municipio','Corte','Valor'];const rows=k=>r.map(x=>[districtName(x.distrito_id),x.municipio,x.fecha_corte,fmt(x[k])]);const pair=(a,b)=>r.map(x=>[districtName(x.distrito_id),x.municipio,x.fecha_corte,fmt(x[a]),fmt(x[b])]);const metrics=[['Municipios con reporte',r.length+' / '+all.length,['Distrito','Municipio','Corte'],all.map(x=>[districtName(x.distrito_id),x.municipio,x.fecha_corte||'Sin reporte'])],...keys.map(([k,l])=>[l,r.length?fmt(sum(r,k)):'N/D',hh,rows(k)]),['Total tamizados',r.length?fmt(sum(r,'ninos_tamizados')+sum(r,'ninas_tamizadas')):'N/D',['Distrito','Municipio','Corte','Niños','Niñas'],pair('ninos_tamizados','ninas_tamizadas')],['Avance territorial',pct(sum(r,'intervenidas'),sum(r,'programadas')),['Distrito','Municipio','Corte','Intervenidas','Programadas'],pair('intervenidas','programadas'),'No implica conclusión de la colonia.'],['Apertura domiciliaria',pct(sum(r,'abiertas'),sum(r,'visitadas')),['Distrito','Municipio','Corte','Abiertas','Visitadas'],pair('abiertas','visitadas')]];
