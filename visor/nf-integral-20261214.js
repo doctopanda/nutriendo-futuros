@@ -37,3 +37,28 @@ async function sync(){const u=uid();if(!u||!role()){if(active)clear();return}if(
 function init(){createPanorama();setupGeo();new MutationObserver(()=>sync()).observe(document.body,{attributes:true,attributeFilter:['class','data-role']});new MutationObserver(()=>{if(!$('homeSection').hidden&&uid()){sync();load()}}).observe($('homeSection'),{attributes:true,attributeFilter:['hidden']});window.addEventListener('nf:logout',clear);sync()}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
+/* NF · Papelera administrativa exclusiva del maestro. Servidor valida cada RPC. */
+(()=>{'use strict';
+const bridge=()=>window.NFS_V1_BRIDGE, uid=()=>bridge()?.getUser?.()?.id, master=()=>!!uid()&&bridge()?.getRole?.()?.rol==='admin_maestro';
+const node=(tag,text)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;return n};
+const button=(text,fn)=>{const b=node('button',text);b.type='button';b.className='btn secondary';b.addEventListener('click',fn);return b};
+let panel=null,dialog=null,seq=0,owner=null;
+function close(){seq++;if(dialog){dialog.close();dialog.remove();dialog=null}}
+function clear(){close();panel?.remove();panel=null;owner=null}
+async function rpc(name,args={}){const r=await bridge().getClient().rpc(name,args);if(r.error)throw r.error;return r.data}
+function open(){if(!master())return;close();const t=seq,u=uid();const valid=()=>seq===t&&master()&&uid()===u&&dialog?.isConnected;
+dialog=node('dialog');dialog.style.cssText='width:min(680px,94vw);max-height:85vh;overflow:auto;border:1px solid #a8c7b5;border-radius:16px;padding:20px;color:#163b31;background:#fffdf8';dialog.setAttribute('aria-label','Papelera de expedientes');document.body.append(dialog);dialog.addEventListener('cancel',e=>{e.preventDefault();close()});dialog.showModal();
+const status=node('p','Consultando bajas…');status.setAttribute('role','status');const body=node('div');dialog.append(node('h2','Papelera de expedientes'),node('p','Solo administrador maestro. Las bajas conservan el expediente y la restauración se registra en bitácora.'),button('Cerrar',close),status,body);
+let busy=false;
+async function load(){if(!valid()||busy)return;busy=true;body.replaceChildren();status.textContent='Consultando bajas…';try{const rows=await rpc('nf_listar_bajas');if(!valid())return;status.textContent=rows.length?rows.length+' baja(s) disponible(s) · hasta 200 por consulta':'No hay expedientes dados de baja.';
+for(const r of rows){const card=node('section');card.style.cssText='border:1px solid #d6e6db;border-radius:10px;padding:12px;margin:10px 0';const when=new Date(r.baja_en).toLocaleString('es-MX',{timeZone:'America/Hermosillo'});card.append(node('strong',r.folio),node('p','Distrito '+r.distrito_id+' · '+when+' · '+r.baja_motivo));
+const form=node('form');form.hidden=true;const label=node('label','Motivo de restauración (8 a 250 caracteres)');const reason=node('textarea');reason.required=true;reason.minLength=8;reason.maxLength=250;reason.rows=2;reason.style.width='100%';label.append(reason);const checkLabel=node('label','Escribe el folio completo para confirmar');const check=node('input');check.required=true;check.autocomplete='off';check.style.width='100%';checkLabel.append(check);const save=node('button','Confirmar restauración');save.type='submit';save.className='btn';form.append(label,checkLabel,save);const toggle=button('Restaurar expediente',()=>{form.hidden=!form.hidden});card.append(toggle,form);body.append(card);
+form.addEventListener('submit',async e=>{e.preventDefault();if(!valid()||busy)return;if(check.value.trim()!==r.folio||reason.value.trim().length<8){status.textContent='Confirma el folio exacto y escribe un motivo válido.';return}if(!confirm('¿Restaurar '+r.folio+' a su distrito original?'))return;busy=true;save.disabled=true;status.textContent='Restaurando…';try{await rpc('nf_restaurar_expediente',{p_folio:r.folio,p_confirmacion:check.value.trim(),p_motivo:reason.value.trim()});if(!valid())return;status.textContent='Restaurado y auditado: '+r.folio;card.remove();bridge()?.refreshKPIs?.();window.dispatchEvent(new Event('nf:expediente-restaurado'));if(!body.children.length)body.append(node('p','No quedan expedientes en esta lista.'));}catch(err){if(valid())status.textContent='No se restauró: '+err.message}finally{busy=false;if(valid())save.disabled=false}})}
+}catch(err){if(valid())status.textContent='No fue posible consultar la papelera: '+err.message}finally{busy=false}}
+dialog.append(button('Actualizar papelera',load));load();
+}
+function sync(){const home=document.getElementById('homeSection');if(!master()||!home){clear();return}if(owner!==uid()){clear();owner=uid()}if(panel?.isConnected)return;
+panel=node('section');panel.className='panel';panel.id='nf-master-papelera';panel.style.margin='16px 0';panel.append(node('h2','Papelera de recuperación'),node('p','Consulta y restaura bajas de expedientes con confirmación individual.'),button('Abrir papelera',open));home.prepend(panel)}
+function init(){new MutationObserver(sync).observe(document.body,{attributes:true,attributeFilter:['class','data-role']});const home=document.getElementById('homeSection');if(home)new MutationObserver(sync).observe(home,{attributes:true,attributeFilter:['hidden']});window.addEventListener('nf:logout',clear);window.addEventListener('nf:expediente-restaurado',()=>{const b=document.querySelector('#homeSection');if(b&&!b.hidden)bridge()?.refreshKPIs?.()});sync()}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
+})();
