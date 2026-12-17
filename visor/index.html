@@ -345,6 +345,7 @@ const NFS_VISIT=[["Fecha y antropometría", [["fecha_valoracion", "Fecha de valo
  }
  function validPerson(x){if(!x.nombre||!x.fecha_nacimiento||!x.sexo||!x.primera_evaluacion)throw Error('Completa identidad básica, fecha de nacimiento, sexo y primera evaluación. Los demás faltantes se podrán guardar con auditoría.');if(x.autorizacion!=='Sí')throw Error('La cédula requiere autorización para encuesta; no se guarda sin ella.');if(x.curp&&!/^[A-Z0-9]{18}$/i.test(x.curp))throw Error('Verifica el formato de CURP.');if(new Date(x.fecha_nacimiento)>new Date())throw Error('Fecha de nacimiento no válida.');return true}
 
+ function nfIntegrityUI(accion,modulo){if(!currentUser||!role||!api)return;try{Promise.resolve(api.rpc('nf_registrar_evento_ui',{p_accion:accion,p_modulo:modulo,p_detalle:{origen:'integrity'}})).catch(()=>{})}catch(_){}}
  async function saveNew(e){
    e.preventDefault();
    if(!canOperate()||busy)return;
@@ -354,14 +355,14 @@ const NFS_VISIT=[["Fecha y antropometría", [["fecha_valoracion", "Fecha de valo
      validPerson(p);
      if(!consult.length||consult.some(v=>!v.fecha_valoracion))throw Error('Cada valoración requiere su fecha.');
      if(!$('ack').checked)throw Error('Confirma consentimiento institucional y revisión de la captura.');
-   }catch(ex){msg(ex.message,'error');return;}
+   }catch(ex){nfIntegrityUI('validacion_rechazada','captura');msg(ex.message,'error');return;}
    const doc={identidad:{...p,autorizacion:'si'},consultas:consult,determinantes_salud:Object.fromEntries([...document.querySelectorAll('#nfDetCapture select[data-nf-det]')].filter(e=>e.value==='true'||e.value==='false').map(e=>[e.dataset.nfDet,e.value==='true']))};
    busy=true;$('saveRecord').disabled=true;
    try{
      const pre=await api.rpc('nf_prevalidar_cedula',{p_documento:doc});
      if(pre.error)throw pre.error;
      const qa=pre.data||{};
-     if(!qa.guardable){msg('Corrige los datos esenciales antes de guardar: '+(qa.bloqueantes||[]).join(', '),'error');return;}
+     if(!qa.guardable){nfIntegrityUI('prevalidacion_rechazada','captura');msg('Corrige los datos esenciales antes de guardar: '+(qa.bloqueantes||[]).join(', '),'error');return;}
      const missing=Array.isArray(qa.campos_faltantes)?qa.campos_faltantes:[];
      const view=$('nfQualityPreview');
      view.hidden=false;
@@ -369,7 +370,7 @@ const NFS_VISIT=[["Fecha y antropometría", [["fecha_valoracion", "Fecha de valo
        ?'Auditoría previa: '+missing.length+' campos pendientes ('+missing.join(', ')+'). Puedes completar ahora o continuar; quedarán identificados en la base.'
        :'Auditoría previa: captura completa según las verificaciones del piloto.';
      if(missing.length && !window.confirm('Auditoría de captura: faltan '+missing.length+' campos.\n\n'+missing.join(', ')+'\n\nAceptar: guardar ahora con folio y marca de datos incompletos.\nCancelar: volver a completar campos.')){
-       msg('Guardado pausado para completar los datos. No se ha generado ningún folio.');return;
+       nfIntegrityUI('captura_pausada','captura');msg('Guardado pausado para completar los datos. No se ha generado ningún folio.');return;
      }
      const r=await api.rpc('nf_registrar_cedula',{p_documento:doc});
      if(r.error)throw r.error;
@@ -386,10 +387,10 @@ const NFS_VISIT=[["Fecha y antropometría", [["fecha_valoracion", "Fecha de valo
        msg('Posible paciente ya registrado. No se generó otro folio. Consulta el folio existente o solicita conciliación de identidad, sin repetir el ingreso.','error');
      }else throw Error('Respuesta de ingreso no reconocida.');
    }catch(ex){
-     msg('No se pudo confirmar el guardado. Consulta primero los folios antes de intentar de nuevo para evitar duplicados.','error');
+     nfIntegrityUI('guardado_no_confirmado','captura');msg('No se pudo confirmar el guardado. Consulta primero los folios antes de intentar de nuevo para evitar duplicados.','error');
    }finally{busy=false;$('saveRecord').disabled=false;}
  }
- async function addFollowup(){if(!canOperate()||busy)return;for(const x of $('followupFields').querySelectorAll('input,select')){if(!x.reportValidity())return}const folio=$('followupFolio').value.trim().toUpperCase(),data=getScope($('followupFields'));if(!/^NF-DS[1-6]-[0-9]{8}$/.test(folio)||!data.fecha_valoracion){msg('Ingresa un folio válido y fecha de valoración.','error');return}busy=true;$('followupSave').disabled=true;try{const r=await api.rpc('nf_agregar_seguimiento',{p_folio:folio,p_consulta:data});if(r.error)throw r.error;msg('Consulta '+r.data.consulta_numero+' agregada al folio '+folio+'.','success');$('followupFields').querySelectorAll('input,select').forEach(x=>x.value='');refreshRecords()}catch(e){msg('Seguimiento no guardado. Verifica folio y permisos; confirma antes de repetir la operación.','error')}finally{busy=false;$('followupSave').disabled=false}}
+ async function addFollowup(){if(!canOperate()||busy)return;for(const x of $('followupFields').querySelectorAll('input,select')){if(!x.reportValidity()){nfIntegrityUI('validacion_rechazada','seguimiento');return}}const folio=$('followupFolio').value.trim().toUpperCase(),data=getScope($('followupFields'));if(!/^NF-DS[1-6]-[0-9]{8}$/.test(folio)||!data.fecha_valoracion){nfIntegrityUI('validacion_rechazada','seguimiento');msg('Ingresa un folio válido y fecha de valoración.','error');return}busy=true;$('followupSave').disabled=true;try{const r=await api.rpc('nf_agregar_seguimiento',{p_folio:folio,p_consulta:data});if(r.error)throw r.error;msg('Consulta '+r.data.consulta_numero+' agregada al folio '+folio+'.','success');$('followupFields').querySelectorAll('input,select').forEach(x=>x.value='');refreshRecords()}catch(e){nfIntegrityUI('guardado_no_confirmado','seguimiento');msg('Seguimiento no guardado. Verifica folio y permisos; confirma antes de repetir la operación.','error')}finally{busy=false;$('followupSave').disabled=false}}
  function listMessage(message){const body=$('recordsBody');body.replaceChildren();const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=7;td.className='empty';td.textContent=message;tr.append(td);body.append(tr)}
  async function refreshRecords(){const ticket=++listRequest,uid=currentUser?.id;records=[];listState='loading';$('refreshList').disabled=true;$('nfListStatus').textContent='Consultando expedientes autorizados…';listMessage('Cargando folios…');
  if(!role||!api||!uid){listState='idle';$('refreshList').disabled=false;$('nfListStatus').textContent='Inicia sesión con un perfil activo.';listMessage('Sesión institucional requerida.');return}
