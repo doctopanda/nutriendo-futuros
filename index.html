@@ -4101,20 +4101,10 @@ html,body{height:100%;margin:0;font-family:Inter,system-ui,-apple-system,Segoe U
  const isLocalHost=['127.0.0.1','localhost'].includes(window.location.hostname);
  $('modeStatus').className='chip '+(isWeb?'ok':'bad');
  $('modeStatus').textContent=isWeb?('Modo: HTTP'+(isLocalHost?' local':' web')):'Modo: ARCHIVO file://';
- let tileLoaded=0,tileErrors=0,tiles=null,municipalLayer=null;
- if(!isWeb){
-   $('tileStatus').className='chip bad'; $('tileStatus').textContent='OpenStreetMap: BLOQUEADO en file://';
-   $('munStatus').className='chip warn'; $('munStatus').textContent='Municipios Sonora: intentando respaldo…';
-   $('modeBanner').classList.remove('hide');
-   $('modeBanner').innerHTML='<b>ESTÁS ABRIENDO EL HTML DIRECTAMENTE.</b><br>OpenStreetMap rechaza este modo. Cierra esta pestaña y ejecuta <code>ABRIR_MAPA.cmd</code>. La URL correcta debe comenzar con <code>http://127.0.0.1:8765/</code>.';
- } else {
-   $('tileStatus').className='chip warn'; $('tileStatus').textContent='OpenStreetMap: solicitando tiles…';
-   tiles=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'});
-   tiles.on('tileload',()=>{tileLoaded++;$('tiles').textContent=tileLoaded;if(tileLoaded===1){$('tileStatus').className='chip ok';$('tileStatus').textContent='OpenStreetMap: tiles recibidos';}});
-   tiles.on('tileerror',()=>{tileErrors++;$('tileStatus').className='chip bad';$('tileStatus').textContent='OpenStreetMap: error de tiles ('+tileErrors+')';});
-   tiles.addTo(map);
- }
- const municipalURL='https://raw.githubusercontent.com/PhantomInsights/mexico-geojson/main/2023/states/Sonora.json';
+ let municipalLayer=null;
+ $('tileStatus').className='chip ok';$('tileStatus').textContent='Base municipal local · sin teselas externas';
+ $('munStatus').className='chip warn';$('munStatus').textContent='Cargando municipios de Sonora…';
+ const municipalURL='assets/sonora-municipios-2023-lite.geojson';
  fetch(municipalURL,{cache:'force-cache'}).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json();}).then(g=>{
    municipalLayer=L.geoJSON(g,{pane:'municipal',style:{color:'#536b7b',weight:1.1,opacity:.9,fillColor:'#dbe8ef',fillOpacity:.16},onEachFeature:(f,l)=>{const n=f.properties&&(f.properties.NOMGEO||f.properties.nombre||f.properties.name);if(n)l.bindTooltip(n,{sticky:true,direction:'auto'});}}).addTo(map);
    $('munStatus').className='chip ok';$('munStatus').textContent='Municipios Sonora: '+(g.features?g.features.length:'')+' cargados';
@@ -4129,11 +4119,11 @@ html,body{height:100%;margin:0;font-family:Inter,system-ui,-apple-system,Segoe U
    layer._risk=r; allLayers.push(layer);
  });
  function visibleData(){const m=$('mun').value,c=$('cat').value,q=$('q').value.trim().toLowerCase();return RISK.filter(r=>(!m||(r.municipio||'Sin municipio')===m)&&(!c||r.category===c)&&(!q||(r.localidad||'').toLowerCase().includes(q)||(r.label||'').toLowerCase().includes(q)));}
- function render(){riskGroup.clearLayers();const data=visibleData(), ids=new Set(data.map(r=>r.id));allLayers.forEach(l=>{if(ids.has(l._risk.id))l.addTo(riskGroup);});$('n').textContent=data.length;const hi=data.filter(r=>['Alto','Muy alto'].includes(r.category)).length;$('hi').textContent=hi;const av=data.length?data.reduce((a,r)=>a+Number(r.value||0),0)/data.length:0;$('avg').textContent=av.toFixed(3);const by={};data.forEach(r=>by[r.category]=(by[r.category]||0)+1);$('summary').innerHTML='<b>Distribución visible</b><br>'+Object.entries(by).map(([k,v])=>k+': '+v).join(' · ');$('mapChip').textContent='Leaflet + OSM · '+data.length+' polígonos';}
+ function render(){riskGroup.clearLayers();const data=visibleData(), ids=new Set(data.map(r=>r.id));allLayers.forEach(l=>{if(ids.has(l._risk.id))l.addTo(riskGroup);});$('n').textContent=data.length;const hi=data.filter(r=>['Alto','Muy alto'].includes(r.category)).length;$('hi').textContent=hi;const av=data.length?data.reduce((a,r)=>a+Number(r.value||0),0)/data.length:0;$('avg').textContent=av.toFixed(3);const by={};data.forEach(r=>by[r.category]=(by[r.category]||0)+1);$('summary').innerHTML='<b>Distribución visible</b><br>'+Object.entries(by).map(([k,v])=>k+': '+v).join(' · ');$('mapChip').textContent='Leaflet · '+data.length+' polígonos';}
  function fit(){const ls=[];riskGroup.eachLayer(l=>ls.push(l));if(ls.length){const fg=L.featureGroup(ls);map.fitBounds(fg.getBounds().pad(.08),{maxZoom:13});}}
  ['mun','cat'].forEach(id=>$(id).addEventListener('change',()=>{render();fit();}));$('q').addEventListener('input',()=>{render();});$('fit').onclick=fit;$('reset').onclick=()=>{$('mun').value='';$('cat').value='';$('q').value='';render();fit();};
  render(); fit(); setTimeout(()=>map.invalidateSize(true),150); window.addEventListener('resize',()=>map.invalidateSize(false));
- setTimeout(()=>{if(isWeb&&tileLoaded===0&&tileErrors===0){$('tileStatus').className='chip warn';$('tileStatus').textContent='OpenStreetMap: sin respuesta visible. Revisa red/firewall';}},6000);
+
 })();</script>
 <script id="v7healthjs">
 (function(){
