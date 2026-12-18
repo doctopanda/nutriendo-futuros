@@ -1,0 +1,28 @@
+name: NF-003 browser regression
+on:
+  pull_request:
+    paths:
+      - 'ejecutivo/**'
+      - '.github/workflows/nf-executivo-browser.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check JavaScript and synthetic regression
+        run: |
+          node --check ejecutivo/mobile.js
+          node ejecutivo/test-nf-concordance.cjs
+      - name: Install pinned Playwright
+        run: |
+          npm install --no-save --no-package-lock --ignore-scripts playwright@1.62.1
+          npx --no-install playwright install --with-deps chromium
+      - name: Browser checks with fully synthetic data
+        run: node ejecutivo/test-browser-local.cjs
