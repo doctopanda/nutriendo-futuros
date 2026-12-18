@@ -1,6 +1,7 @@
 name: NF-003 browser regression
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'ejecutivo/**'
       - '.github/workflows/nf-executivo-browser.yml'
