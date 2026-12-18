@@ -868,7 +868,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
 </script>
-<script defer src="nf-pendientes-mapa.js?v=20261218-visual"></script><script id="nf-determinantes-editor-20261207">
+<script defer src="nf-pendientes-mapa.js?v=20261218-sync"></script><script id="nf-determinantes-editor-20261207">
 (function(){'use strict';
 const groups=[["Servicios de la vivienda",[["agua_potable","Agua potable"],["drenaje","Drenaje"],["electricidad","Electricidad"],["calle_pavimentada","Calle pavimentada"]]],["Entorno y vivienda",[["hacinamiento","Hacinamiento"],["falta_saneamiento","Falta de saneamiento"],["combustible_contaminante","Uso de combustible contaminante al cocinar"],["inestabilidad_vivienda","Inestabilidad de vivienda"],["exposicion_humo_tabaco","Exposición al humo de tabaco"]]],["Alimentación y acceso",[["inseguridad_alimentaria","Inseguridad alimentaria"],["falta_refrigeracion","Falta de refrigeración"],["barrera_acceso_salud","Barrera de acceso a servicios de salud"],["barrera_transporte","Barrera de transporte"]]],["Situaciones especiales",[["consumo_sustancias_hogar","Consumo de drogas u otras sustancias en el hogar (reportado)"]]]],$=id=>document.getElementById(id),bridge=()=>window.NFS_V1_BRIDGE;
 let seq=0,activeKey='',panel;
@@ -986,4 +986,4 @@ function sync(){
 const observer=new MutationObserver(sync);observer.observe(document.body,{attributes:true,attributeFilter:['class','data-role']});window.addEventListener('nf:logout',()=>document.getElementById('nfInstitutionalReview')?.remove());sync();
 })();
 </script>
-<script defer src="nf-integral-20261214.js?v=20261218-visual"></script></body></html>
+<script defer src="nf-integral-20261214.js?v=20261218-sync"></script></body></html>

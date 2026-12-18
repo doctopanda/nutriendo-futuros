@@ -6,7 +6,7 @@ const input=(type='text',value='')=>{const n=el('input');n.type=type;n.value=val
 const sel=options=>{const n=el('select');for(const [v,l] of options){const o=el('option',l);o.value=v;n.append(o)}return n};
 const label=(p,t,n)=>{const l=el('label');l.append(el('span',t),n);p.append(l);return n};
 const date=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/Hermosillo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day};
-const rpc=async(n,args={})=>{const {data,error}=await api.rpc(n,args);if(error)throw Error(error.message);return data};
+const rpc=async(n,args={})=>{const {data,error}=await api.rpc(n,args);if(error)throw Object.assign(Error(error.message),{code:error.code});return data};
 const ds=['Sonora','DS01 · Hermosillo','DS02 · Caborca','DS03 · Santa Ana','DS04 · Cajeme','DS05 · Navojoa','DS06 · San Luis Río Colorado'];
 const adminRoles=['admin_maestro','admin_estatal'],isAdmin=()=>adminRoles.includes(profile?.rol);
 const fmt=n=>n==null?'N/D':Number(n).toLocaleString('es-MX');
@@ -52,29 +52,29 @@ visual(g,'Vinculación DIF','Viviendas, no tutores ni familias',r.length?[['Refe
 
 function summary(p,metrics){const rows=metrics.map(([name,value,headers,detail,explain])=>{const d=el('details');d.append(el('summary',name));if(explain)d.append(el('p',explain,'muted'));if(detail?.length)d.append(table(headers,detail));else d.append(el('p','Sin filas de origen disponibles para este indicador.','muted'));return [d,String(value??'N/D')]});fold(p,'Todos los indicadores y sus tablas de origen',table(['Indicador · tocar para ver origen','Valor'],rows))}
 function executive(){
-const p=el('section');p.className='filterbox';p.append(el('h2','Tablero de bolsillo v3.2'),el('p','Panorama visual · datos actualizados desde las plataformas operativas'));
+const p=el('section');p.className='filterbox';p.append(el('h2','Tablero de bolsillo v3.3 · NF-SYNC'),el('p','Panorama visual · datos actualizados desde las plataformas operativas'));
 const g=el('div',null,'grid'),cut=label(g,'Corte',input('date',date())),district=label(g,'Distrito',sel(ds.map((n,i)=>[i,n]))),municipality=label(g,'Municipio',sel([]));cut.max=date();
 const refreshM=()=>{municipality.replaceChildren(...Array.from(sel([['','Todos los municipios'],...catalog.filter(m=>district.value==='0'||m.distrito_id===Number(district.value)).map(m=>[m.municipio,m.municipio])]).options))};refreshM();
 const result=el('div'),stamp=el('p','Esperando consulta…','muted');stamp.setAttribute('role','status');
-const refresh=btn('Actualizar datos',()=>load(true));p.append(g,refresh,stamp,el('small','Actualización automática cada 60 segundos con la pantalla visible. Los cortes históricos permanecen separados.'));view.append(p,result);
-let version=0,ticket=0,currentKey='',slots={},cached={},inflight=false,lastDay=date(),followToday=true,lastAttempt=0,lastSuccess=null;
-const keys=[['hist','Excel e informes distritales'],['campo','Eventos comunitarios'],['detail','Vigilancia nutricional'],['dif','Seguimiento DIF']];
+const refresh=btn('Actualizar datos',()=>load(true));p.append(g,refresh,stamp,el('small','Actualización por cambios confirmados y respaldo cada 30 segundos con pantalla visible. Los cortes históricos permanecen separados.'));view.append(p,result);
+let version=0,ticket=0,currentKey='',slots={},cached={},inflight=false,lastDay=date(),followToday=true,lastAttempt=0,lastSuccess=null,pending=false,retired=false;
+const keys=[['actual','Padrón activo · panorama integral'],['hist','Excel e informes distritales'],['campo','Eventos comunitarios'],['detail','Vigilancia nutricional'],['dif','Seguimiento DIF']];
 function reset(params){version++;cached={};lastSuccess=null;result.replaceChildren(el('p','Corte '+params.p_corte+' · '+(params.p_municipio||districtName(params.p_distrito||0)),'muted'));slots={};for(const [k,n] of keys){const x=el('div');x.append(el('p','Consultando '+n+'…','muted'));result.append(x);slots[k]=x}result.append(el('p','Folios ejecutivos seudonimizados. No sumar fuentes independientes ni acumulados.','warning'))}
 district.onchange=()=>{refreshM();load(true)};municipality.onchange=()=>load(true);cut.onchange=()=>{followToday=cut.value===date();load(true)};
 async function load(manual=false){
- if(!profile||!p.isConnected)return;
+ if(!profile||!p.isConnected||retired)return;
  const today=date();cut.max=today;if(followToday&&lastDay!==today)cut.value=today;lastDay=today;
  const params={p_corte:cut.value,p_distrito:Number(district.value)||null,p_municipio:municipality.value||null}, key=JSON.stringify(params);
  if(!/^\d{4}-\d{2}-\d{2}$/.test(params.p_corte||'')||params.p_corte>today){ticket++;inflight=false;currentKey='';version++;stamp.textContent='Selecciona una fecha de corte válida.';result.replaceChildren();return}
- if(inflight&&key===currentKey)return;
+ if(inflight&&key===currentKey){if(manual)pending=true;return;}
  if(key!==currentKey){currentKey=key;reset(params)}
  const t=epoch,v=version,request=++ticket;inflight=true;lastAttempt=Date.now();refresh.disabled=true;stamp.textContent=lastSuccess?'Consultando actualizaciones… Última consulta completa: '+lastSuccess:'Consultando Supabase…';
  const valid=()=>active(t,result)&&v===version&&request===ticket;
  const get=async(name)=>{let timer;try{return await Promise.race([rpc(name,params),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('La consulta tardó demasiado')),20000)})])}finally{clearTimeout(timer)}};
- const names=['nf_portal_ejecutivo','nf_portal_ejecutivo_campo','nf_ejecutivo_tablas','nf_ejecutivo_complementos','nf_ejecutivo_dif_solicitudes'];
+ const names=['nf_sync_ejecutivo'];
  try{
- const responses=await Promise.allSettled(names.map(get));if(!valid())return;
- const [hist,fieldData,detail,extra,req]=responses;let failures=0;
+ const snapshot=await get(names[0]);if(!valid())return;if(!snapshot||!snapshot.historico||!snapshot.campo||!snapshot.detalle||!snapshot.complementos||!Array.isArray(snapshot.solicitudes))throw Error('Respuesta integral incompleta');const wrap=value=>({status:'fulfilled',value});const [hist,fieldData,detail,extra,req]=[snapshot.historico,snapshot.campo,snapshot.detalle,snapshot.complementos,snapshot.solicitudes].map(wrap);let failures=0;
+ render('actual',snapshot.panorama_actual,p=>currentPanorama(p,snapshot.panorama_actual,params),null);
  function render(k,payload,fn,problem){
  const slot=slots[k];slot.querySelector(':scope > .nf-refresh-warning')?.remove();
  if(problem){failures++;const msg=el('p',(cached[k]?'Datos anteriores: ':'Sin datos verificados: ')+problem,'warning nf-refresh-warning');slot.prepend(msg);return}
@@ -87,15 +87,20 @@ async function load(manual=false){
  render('detail',[detail.value,extra.value],p=>clinical(p,detail.value,extra.value??null),relatedFailure);
  render('dif',[detail.value,req.value],p=>dif(p,detail.value,req.value??[],params,()=>load(true),t,v,()=>version),relatedFailure||requestFailure);
  if(optionalFailure){failures++;stamp.textContent='Complementos no confirmados: '+optionalFailure;}
- const now=new Date().toLocaleString('es-MX',{timeZone:'America/Hermosillo'});
- if(!failures){lastSuccess=now;stamp.textContent='Datos consultados: '+now+' (Sonora).'}else stamp.textContent='Actualización parcial '+now+'. '+failures+' sección(es) sin confirmar. '+(lastSuccess?'Última consulta completa: '+lastSuccess:'Reintenta con Actualizar datos.');
- }finally{if(valid()){inflight=false;refresh.disabled=false}}
+ const now=new Date(snapshot.consultado_en).toLocaleString('es-MX',{timeZone:'America/Hermosillo'});
+ if(!failures){lastSuccess=now;stamp.textContent='Supabase confirmado: '+now+' (Sonora) · revisión '+snapshot.revision+'.'}else stamp.textContent='Actualización parcial '+now+'. '+failures+' sección(es) sin confirmar. '+(lastSuccess?'Última consulta completa: '+lastSuccess:'Reintenta con Actualizar datos.');
+ }catch(e){if(valid()){if(e.code==='42501'||/denegado|sin acceso|sesión requerida|perfil no autorizado/i.test(e.message)){result.replaceChildren();stamp.textContent='Acceso no autorizado. Inicia sesión nuevamente.';retired=true;refreshCleanup();return}stamp.textContent='Sin sincronización confirmada: '+e.message+'. '+(lastSuccess?'Datos anteriores al '+lastSuccess:'No hay datos verificados.');for(const slot of Object.values(slots)){slot.querySelector(':scope > .nf-refresh-warning')?.remove();slot.prepend(el('p','Información no confirmada en esta consulta.','warning nf-refresh-warning'))}}}finally{if(valid()){inflight=false;refresh.disabled=false;if(pending&&!retired){pending=false;setTimeout(()=>{if(active(t,result)&&!retired)load(true)},350)}}}
 }
-const auto=()=>{if(document.visibilityState==='visible'&&!inflight&&Date.now()-lastAttempt>=55000)load()};
-const resume=()=>{if(document.visibilityState==='visible'&&!inflight&&(Date.now()-lastAttempt>=5000||date()!==lastDay))load()};
-const timer=setInterval(auto,60000);document.addEventListener('visibilitychange',resume);window.addEventListener('focus',resume);window.addEventListener('online',resume);window.addEventListener('pageshow',resume);
-refreshCleanup=()=>{clearInterval(timer);document.removeEventListener('visibilitychange',resume);window.removeEventListener('focus',resume);window.removeEventListener('online',resume);window.removeEventListener('pageshow',resume);ticket++;version++;inflight=false};
+const auto=()=>{if(document.visibilityState==='visible'&&!inflight&&Date.now()-lastAttempt>=28000)load()};
+const resume=()=>{if(document.visibilityState==='visible'&&(Date.now()-lastAttempt>=1000||date()!==lastDay))load(true)};
+const online=()=>{if(document.visibilityState==='visible')load(true)};
+const offline=()=>{stamp.textContent='Sin conexión. '+(lastSuccess?'Última consulta confirmada: '+lastSuccess:'Sin datos verificados.')};
+let debounce;const onSignal=()=>{clearTimeout(debounce);if(document.visibilityState==='visible')debounce=setTimeout(()=>load(true),700)};
+let channel;try{channel=api.channel('nf-sync-executivo').on('postgres_changes',{event:'UPDATE',schema:'public',table:'nf_sync_signal',filter:'id=eq.1'},onSignal).subscribe(state=>{if(state==='SUBSCRIBED')onSignal()})}catch(_){}
+const timer=setInterval(auto,30000);document.addEventListener('visibilitychange',resume);window.addEventListener('focus',resume);window.addEventListener('online',online);window.addEventListener('offline',offline);window.addEventListener('pageshow',resume);
+refreshCleanup=()=>{retired=true;clearInterval(timer);clearTimeout(debounce);if(channel)api.removeChannel(channel);document.removeEventListener('visibilitychange',resume);window.removeEventListener('focus',resume);window.removeEventListener('online',online);window.removeEventListener('offline',offline);window.removeEventListener('pageshow',resume);ticket++;version++;inflight=false};
 load(true)}
+function currentPanorama(parent,d,params){const p=section(parent,'Padrón activo · panorama integral','Misma regla del panorama integral de escritorio. Estado actual, no reconstrucción histórica.');if(!d){p.append(el('p','Este corte es histórico. El padrón activo solo se muestra al consultar hoy.','muted'));return}const defs=[['Expedientes registrados','expedientes','Menores únicos activos'],['Desnutrición detectada','dai_detectados','DAI registrada alguna vez'],['Niños en seguimiento','dai_seguimiento','DAI histórica y estatus seguimiento'],['DAI en última valoración','dai_actual','PZ o PBM, mayor gravedad'],['Lactante en riesgo','lactante_riesgo','Separado de DAI'],['Sin clasificación','sin_clasificacion','No equivale a ausencia de DAI'],['Familias referidas DIF','familias_dif','Registro familiar histórico'],['Menores en referencias DIF','menores_dif','No sumable a expedientes sin vinculación']];kpis(p,defs.map(([l,k,n])=>[l,fmt(d[k]),['Indicador','Valor'],[[l,fmt(d[k])]],n+' · Filtro: '+(params.p_municipio||districtName(params.p_distrito||0))]));p.append(el('p','No sumar estos conteos al concentrado operativo o a la vigilancia del periodo.','warning'))}
 function historical(parent,j,extra){const p=section(parent,'01 · Concentrado operativo','Último corte por municipio dentro del año. No sumar con el informe DS06 ni eventos detallados.');const all=arr(j.historico),r=all.filter(x=>x.fecha_corte),keys=[['programadas','Colonias programadas'],['intervenidas','Colonias intervenidas'],['visitadas','Viviendas visitadas'],['abiertas','Viviendas abiertas'],['sensibilizados','Habitantes sensibilizados'],['ninos_tamizados','Niños tamizados'],['ninas_tamizadas','Niñas tamizadas'],['ninos_dai','Niños DAI'],['ninas_dai','Niñas DAI'],['dif_referidas','Viviendas referidas DIF'],['dif_apoyo','Viviendas con apoyo DIF']];
 overviewHistorical(p,j);const full=el('div');full.append(table(['Municipio','Programadas','Intervenidas','Visitadas','Abiertas','DIF referidas','Apoyo DIF','Sensibilizados','Niños tamizados','Niñas tamizadas','Niños DAI','Niñas DAI'],[...r.map(x=>[x.municipio,...['programadas','intervenidas','visitadas','abiertas','dif_referidas','dif_apoyo','sensibilizados','ninos_tamizados','ninas_tamizadas','ninos_dai','ninas_dai'].map(k=>fmt(x[k]))]),...(r.length?[['TOTAL',...['programadas','intervenidas','visitadas','abiertas','dif_referidas','dif_apoyo','sensibilizados','ninos_tamizados','ninas_tamizadas','ninos_dai','ninas_dai'].map(k=>fmt(sum(r,k)))]]:[])]));fold(p,'Ver concentrado institucional completo',full);if(!r.length)p.append(el('p','Sin reporte en el filtro seleccionado.','warning'));
 const hh=['Distrito','Municipio','Corte','Valor'];const rows=k=>r.map(x=>[districtName(x.distrito_id),x.municipio,x.fecha_corte,fmt(x[k])]);const pair=(a,b)=>r.map(x=>[districtName(x.distrito_id),x.municipio,x.fecha_corte,fmt(x[a]),fmt(x[b])]);const metrics=[['Municipios con reporte',r.length+' / '+all.length,['Distrito','Municipio','Corte'],all.map(x=>[districtName(x.distrito_id),x.municipio,x.fecha_corte||'Sin reporte'])],...keys.map(([k,l])=>[l,r.length?fmt(sum(r,k)):'N/D',hh,rows(k)]),['Total tamizados',r.length?fmt(sum(r,'ninos_tamizados')+sum(r,'ninas_tamizadas')):'N/D',['Distrito','Municipio','Corte','Niños','Niñas'],pair('ninos_tamizados','ninas_tamizadas')],['Avance territorial',pct(sum(r,'intervenidas'),sum(r,'programadas')),['Distrito','Municipio','Corte','Intervenidas','Programadas'],pair('intervenidas','programadas'),'No implica conclusión de la colonia.'],['Apertura domiciliaria',pct(sum(r,'abiertas'),sum(r,'visitadas')),['Distrito','Municipio','Corte','Abiertas','Visitadas'],pair('abiertas','visitadas')]];
