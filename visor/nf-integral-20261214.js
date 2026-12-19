@@ -145,3 +145,6 @@ function init(){const h=$('detailContent');if(!h)return;button=node('button','En
 for(const id of ['viewerSection','folioDetail'])if($(id))observer.observe($(id),{attributes:true,attributeFilter:['hidden']});if($('folioHeading'))observer.observe($('folioHeading'),{childList:true,subtree:true,characterData:true});observer.observe(document.body,{attributes:true,attributeFilter:['class','data-role']});window.addEventListener('nf:logout',()=>{close();button.hidden=true});sync()}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
+
+/* MOV-006: fail-open for existing capture; optional institutional mobility panel. */
+import('./nf-movilidad-006.mjs').catch(()=>console.warn('AURA MOVILIDAD no disponible; captura operativa sin cambios.'));
